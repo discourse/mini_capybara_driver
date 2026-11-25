@@ -1,0 +1,199 @@
+require "minitest/autorun"
+require "tmpdir"
+require "mini_capybara_driver"
+require "capybara/minitest"
+require_relative "browser_contract_app"
+
+class BrowserTest < Minitest::Test
+  include Capybara::Minitest::Assertions
+
+  Capybara.server = :puma, { Silent: true }
+  Capybara.default_max_wait_time = 5
+
+  BROWSER = ENV.fetch("MINI_CAPYBARA_BROWSER", "chromium").to_sym
+  DOWNLOAD_DIRECTORY = ENV["MINI_CAPYBARA_DOWNLOAD_DIRECTORY"]
+  private_constant :BROWSER, :DOWNLOAD_DIRECTORY
+
+  headless = ENV.fetch("MINI_CAPYBARA_HEADLESS", BROWSER == :safari ? "0" : "1")
+  abort "MINI_CAPYBARA_HEADLESS must be 0 or 1" unless %w[0 1].include?(headless)
+
+  options = {
+    browser: BROWSER,
+    headless: headless == "1",
+    driver_path: ENV["MINI_CAPYBARA_DRIVER_PATH"],
+    endpoint: ENV["MINI_CAPYBARA_ENDPOINT"],
+    download_directory: DOWNLOAD_DIRECTORY,
+  }
+  binary_option = BROWSER == :webkit ? :browser_path : :executable
+  options[binary_option] = ENV["MINI_CAPYBARA_BROWSER_PATH"]
+  MiniCapybaraDriver.register(:browser_contract, **options.compact)
+
+  def self.browser_session
+    @page ||= Capybara::Session.new(:browser_contract, BrowserContractApp.new)
+  end
+
+  Minitest.after_run { @page&.quit }
+
+  def setup
+    @page = self.class.browser_session
+    page.visit("/")
+  end
+
+  def teardown
+    page&.reset!
+  end
+
+  def test_finds_visible_elements_and_submits_a_form
+    assert_title "Browser contract"
+    assert_css "h1", text: "Browser contract"
+    refute_css "p", text: "Hidden note"
+    assert_css "p", text: "Hidden note", visible: :all
+
+    page.within(:xpath, "//form[@id='profile']") do
+      page.fill_in("Name", with: "Ada")
+      page.check("Send updates")
+      page.select("Blue", from: "Color")
+      page.click_button("Save profile")
+    end
+
+    assert_current_path "/profile"
+    assert_text "Ada / yes / blue"
+  end
+
+  def test_dispatches_trusted_keys_and_click_after_navigation
+    page.click_link("Compose")
+    assert_current_path "/compose"
+
+    page.find_field("Message").send_keys("two + two", %i[shift left], "3")
+    page.click_button("Send")
+
+    assert_css "#receipt", exact_text: "two + tw3 | key=true | click=true"
+  end
+
+  def test_visits_a_fragment_and_refreshes_the_document
+    page.execute_script("document.querySelector('#contract').textContent = 'Changed heading'")
+
+    page.visit("/#contract")
+
+    assert_equal "#contract", page.evaluate_script("location.hash")
+    assert_css "#contract", exact_text: "Changed heading"
+
+    page.refresh
+
+    assert_css "#contract", exact_text: "Browser contract"
+  end
+
+  def test_follows_an_http_redirect
+    page.visit("/http-redirect")
+
+    assert_current_path "/compose"
+    assert_css "h1", exact_text: "Compose"
+  end
+
+  def test_follows_a_client_redirect
+    page.visit("/client-redirect")
+
+    assert_current_path "/popup"
+    assert_css "h1", exact_text: "Popup"
+  end
+
+  def test_uploads_a_file_with_a_form
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "notes.txt")
+      File.write(path, "Meeting notes")
+
+      page.attach_file("Attachment", path)
+      page.click_button("Upload")
+
+      assert_current_path "/upload"
+      assert_text "notes.txt: Meeting notes"
+    end
+  end
+
+  def test_switches_to_a_popup_and_back
+    original = page.current_window
+    popup = page.window_opened_by { page.click_link("Open popup") }
+
+    page.within_window(popup) do
+      assert_current_path "/popup"
+      assert_css "h1", text: "Popup"
+    end
+
+    assert_equal original, page.current_window
+    popup.close
+    assert popup.closed?
+  end
+
+  def test_reset_clears_cookies_storage_and_extra_windows
+    page.execute_script(<<~JS)
+      localStorage.setItem("contract", "present");
+      sessionStorage.setItem("contract", "present");
+      document.cookie = "contract=present; path=/";
+    JS
+    read_state = <<~JS
+      [
+        localStorage.getItem("contract"),
+        sessionStorage.getItem("contract"),
+        document.cookie.includes("contract=present")
+      ]
+    JS
+    assert_equal ["present", "present", true], page.evaluate_script(read_state)
+    popup = page.open_new_window
+    assert_equal 2, page.windows.size
+
+    page.reset!
+
+    assert_equal 1, page.windows.size
+    assert popup.closed?
+    page.visit("/")
+    assert_equal [nil, nil, false], page.evaluate_script(read_state)
+  end
+
+  def test_saves_a_png_screenshot
+    Dir.mktmpdir do |directory|
+      path = page.save_screenshot(File.join(directory, "page.png"))
+      signature, width_px, height_px = File.binread(path, 24).unpack("a8x8NN")
+
+      assert_equal "\x89PNG\r\n\x1a\n".b, signature
+      assert_operator width_px, :>, 0
+      assert_operator height_px, :>, 0
+    end
+  end
+
+  def test_downloads_a_file_and_removes_it_on_reset
+    skip "WebKitGTK does not report completed downloads" if BROWSER == :webkit
+    if BROWSER == :safari && DOWNLOAD_DIRECTORY.to_s.empty?
+      skip "Safari downloads require MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
+    end
+
+    download = page.driver.with_browser_page do |browser|
+      browser.expect_download { page.click_link("Download notes") }
+    end
+    path = download.path
+    assert_equal "Notes from the browser contract", File.read(path)
+
+    page.reset!
+
+    refute File.exist?(path)
+  end
+
+  def test_intercepts_a_request_until_reset
+    skip "Classic WebDriver does not support network interception" if %i[safari webkit].include?(BROWSER)
+
+    handler = ->(route, _request) do
+      route.fulfill(status: 200, headers: { "content-type" => "text/html" }, body: "Intercepted response")
+    end
+    page.driver.with_browser_page { |browser| browser.route(%r{/route-probe\z}, handler) }
+    page.visit("/route-probe")
+    assert_text "Intercepted response"
+
+    page.reset!
+    page.visit("/route-probe")
+
+    assert_text "Response from the Rack app"
+  end
+
+  private
+
+  attr_reader :page
+end
