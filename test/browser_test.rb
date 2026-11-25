@@ -26,10 +26,10 @@ class BrowserTest < Minitest::Test
     endpoint: ENV["MINI_CAPYBARA_ENDPOINT"],
     download_directory: DOWNLOAD_DIRECTORY,
     settle_script: "() => window.contractSettle?.()",
+    document_ready_script: "!window.contractReadinessPending",
   }
   binary_option = BROWSER == :webkit ? :browser_path : :executable
   options[binary_option] = ENV["MINI_CAPYBARA_BROWSER_PATH"]
-  options[:document_ready_script] = "!window.contractReadinessPending" unless BROWSER == :firefox
   MiniCapybaraDriver.register(:browser_contract, **options.compact)
   if %i[chromium edge firefox].include?(BROWSER)
     MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, mobile: true)

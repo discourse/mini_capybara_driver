@@ -121,6 +121,7 @@ module MiniCapybaraDriver
           })()
         JS
       end
+      driver.settled(after_render: true)
       self
     end
 

@@ -284,18 +284,42 @@ module BrowserCapabilities
   end
 
   def test_waits_for_the_application_readiness_script_before_returning_from_navigation
-    only_on(*CDP_BROWSERS, :safari, :webkit)
     page.visit("/readiness")
 
     assert_equal "Ready", page.evaluate_script('document.querySelector("#ready-result").textContent')
   end
 
-  def test_waits_for_the_application_settle_script_after_input
-    page.visit("/hooks")
+  def test_waits_for_a_pending_request_after_click
+    page.visit("/hooks?action=click")
 
     page.click_button("Update status")
 
-    assert_equal "Settled", page.evaluate_script('document.querySelector("#settle-result").textContent')
+    assert_settled_request
+  end
+
+  def test_waits_for_a_pending_request_after_scrolling
+    page.visit("/hooks?action=scroll")
+
+    page.find("#settle-scroll").scroll_to(:bottom)
+
+    assert_settled_request
+  end
+
+  def test_waits_for_a_pending_request_after_resizing
+    page.visit("/hooks?action=resize")
+    width, height = page.current_window.size
+
+    page.current_window.resize_to(width - 200, height - 200)
+
+    assert_settled_request
+  end
+
+  def test_waits_for_a_pending_request_after_unselecting_an_option
+    page.visit("/hooks?action=change")
+
+    page.unselect("Selected option", from: "Options")
+
+    assert_settled_request
   end
 
   def test_writes_a_chromium_trace
@@ -335,6 +359,10 @@ module BrowserCapabilities
   end
 
   private
+
+  def assert_settled_request
+    assert_equal "Settled", page.evaluate_script('document.querySelector("#settle-result").textContent')
+  end
 
   def browser_name
     self.class.const_get(:BROWSER)

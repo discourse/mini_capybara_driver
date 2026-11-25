@@ -22,7 +22,7 @@ Capybara.default_driver = :system_browser
 
 Set `headless: false` for a visible window. Safari and WebKitGTK accept an optional `driver_path:` or WebDriver HTTP `endpoint:`. Use `browser_path:` to select a WebKitGTK MiniBrowser binary.
 
-Capybara handles polling and retries. Applications can supply a JavaScript `settle_script:` function for asynchronous work after input. Chromium, Edge, Safari, and WebKitGTK also accept a `document_ready_script:` expression to check before completing navigation.
+Capybara handles polling and retries. Applications can supply a JavaScript `settle_script:` function for asynchronous work after input. Applications can also supply a `document_ready_script:` expression to check before completing navigation.
 
 ## Browser tests
 
@@ -40,7 +40,7 @@ The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed 
 | Capability | Browsers exercised |
 | --- | --- |
 | Navigation, forms, frames, input, dialogs, console diagnostics, cookies, reset, uploads, screenshots, and application settlement | All five |
-| Application document readiness | Chromium, Edge, Safari, WebKitGTK |
+| Application document readiness | All five |
 | Concurrent sessions | Chromium, Edge, Firefox, local WebKitGTK |
 | Completed downloads | Chromium, Edge, Firefox, Safari with a download directory |
 | Request interception and events, offline mode, response status, document preload and its diagnostics, clock, timezone, and mobile touch | Chromium, Edge, Firefox |

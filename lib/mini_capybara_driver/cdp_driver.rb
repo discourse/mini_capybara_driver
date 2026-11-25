@@ -211,6 +211,7 @@ module MiniCapybaraDriver
       viewport = state.viewport.merge(width: width, height: height)
       command("Emulation.setDeviceMetricsOverride", viewport, session: state.session)
       state.viewport = viewport
+      settled(after_render: true) if state.equal?(@page)
       nil
     end
 
@@ -596,15 +597,16 @@ module MiniCapybaraDriver
       settled
     end
 
-    def settled
+    def settled(after_render: false)
       return unless @settle_script
 
+      render = "await new Promise(requestAnimationFrame);" if after_render
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
       loop do
         remaining_ms = ((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) * 1000).ceil
         raise TimeoutError.new("Native client settlement timed out") if remaining_ms <= 0
         begin
-          evaluate_value("(async () => { await (#{@settle_script})(#{remaining_ms}); })()")
+          evaluate_value("(async () => { #{render} await (#{@settle_script})(#{remaining_ms}); })()")
           return
         rescue StaleElement, RuntimeError => error
           unless error.message.match?(
@@ -1395,6 +1397,7 @@ module MiniCapybaraDriver
           { objectId: native, x: position.fetch(0), y: position.fetch(1) }
         end
       driver.command("Driver.scroll", params)
+      driver.settled(after_render: true)
       self
     end
 
@@ -1414,8 +1417,9 @@ module MiniCapybaraDriver
       unless read("this.closest('select').multiple")
         raise Capybara::UnselectNotAllowed, "Cannot unselect option from single select box."
       end
-      return false if disabled?
-      read("this.selected = false")
+      changed = driver.command("Driver.selectOption", { objectId: native, selected: false })
+      driver.settled if changed
+      false
     end
 
     def [](name)

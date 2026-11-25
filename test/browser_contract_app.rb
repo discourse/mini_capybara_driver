@@ -82,22 +82,40 @@ class BrowserContractApp
   private_constant :READINESS
 
   HOOKS = <<~HTML
-    <button type="button" id="settle-control">Update status</button>
+    <button type="button">Update status</button>
+    <div id="settle-scroll" style="height: 60px; overflow-y: auto"><div style="height: 400px"></div></div>
+    <label>Options <select multiple><option selected>Selected option</option></select></label>
     <p id="settle-result">Ready</p>
     <script>
+      const action = new URLSearchParams(location.search).get("action");
       const output = document.querySelector("#settle-result");
-      let pending = Promise.resolve();
-      window.contractSettle = () => pending;
-      document.querySelector("#settle-control").addEventListener("click", () => {
+      const route = path => `${path}?action=${action}`;
+      const targets = {
+        click: document.querySelector("button"),
+        scroll: document.querySelector("#settle-scroll"),
+        resize: window,
+        change: document.querySelector("select")
+      };
+      let pending;
+      targets[action].addEventListener(action, () => {
         output.textContent = "Updating";
-        pending = new Promise(resolve => setTimeout(() => {
-          output.textContent = "Settled";
-          resolve();
-        }, 150));
-      });
+        pending = fetch(route("/settle-request"))
+          .then(response => response.text())
+          .then(text => { output.textContent = text; });
+      }, { once: true });
+
+      window.contractSettle = async () => {
+        if (!pending) return;
+        await fetch(route("/settle-release"));
+        await pending;
+      };
     </script>
   HTML
   private_constant :HOOKS
+
+  def initialize
+    @settlement_gates = %w[click scroll resize change].to_h { |action| [action, Queue.new] }
+  end
 
   TOUCH = <<~HTML
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -141,6 +159,13 @@ class BrowserContractApp
         READINESS
       when "/hooks"
         HOOKS
+      when "/settle-request"
+        gate = @settlement_gates.fetch(request.params.fetch("action"))
+        status, text = gate.pop(timeout: 5) ? [200, "Settled"] : [504, "Settlement timed out"]
+        return [status, { "content-type" => "text/plain" }, [text]]
+      when "/settle-release"
+        @settlement_gates.fetch(request.params.fetch("action")) << true
+        return [204, {}, []]
       when "/touch"
         TOUCH
       when "/profile"

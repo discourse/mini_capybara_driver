@@ -246,7 +246,11 @@ module MiniCapybaraDriver
     end
 
     def resize_window_to(handle, width, height)
-      with_window(handle) { command("POST", path: "/window/rect", payload: { width:, height: }) }
+      with_window(handle) do
+        command("POST", path: "/window/rect", payload: { width:, height: }).tap do
+          settled(after_render: true)
+        end
+      end
     end
 
     def viewport_size
@@ -321,7 +325,7 @@ module MiniCapybaraDriver
       emit_logs(logs)
     end
 
-    def settled(wait_for_app: false)
+    def settled(wait_for_app: false, after_render: false)
       return if @handling_modal
       readiness = @document_ready_script if wait_for_app
       logs = run_script(<<~JS)
@@ -333,6 +337,9 @@ module MiniCapybaraDriver
               throw new Error('Timed out waiting for the application to load');
             }
             await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          if (#{after_render && !!@settle_script}) {
+            await new Promise(requestAnimationFrame);
           }
           const remaining = Math.max(0, Math.ceil(deadline - performance.now()));
           await (#{@settle_script || "() => {}"})(remaining);

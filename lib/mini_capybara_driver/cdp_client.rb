@@ -583,8 +583,9 @@ module MiniCapybaraDriver
     end
 
     def select_option(session, params)
-      result = call_function(session, params.fetch("objectId"), <<~JS)
-            function() {
+      arguments = [value_argument(params.fetch("selected", true))]
+      result = call_function(session, params.fetch("objectId"), <<~JS, arguments)
+            function(selected) {
               if (!this.isConnected) throw new Error('NativeStaleElement');
               const select = this.closest('select');
               if (this.tagName !== 'OPTION' || !select) throw new Error('NativeUnsupportedOption');
@@ -592,7 +593,7 @@ module MiniCapybaraDriver
               if (select.disabled || select.closest('[aria-disabled=true]')) throw new Error('NativeElementDisabled');
               const rect = select.getBoundingClientRect();
               if (!rect.width || !rect.height || getComputedStyle(select).visibility !== 'visible') throw new Error('NativeElementHidden');
-              this.selected = true;
+              this.selected = selected;
               select.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
               select.dispatchEvent(new Event('change', { bubbles: true }));
               return true;

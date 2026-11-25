@@ -65,6 +65,7 @@ module MiniCapybaraDriver
       executable: nil,
       endpoint: nil,
       track_network: false,
+      document_ready_script: nil,
       settle_script: nil
     )
       @app = app
@@ -74,6 +75,7 @@ module MiniCapybaraDriver
       @mobile = mobile
       @color_scheme = color_scheme
       @track_network = track_network
+      @document_ready_script = document_ready_script
       @settle_script = settle_script
       @launcher = BiDiBrowser.new(headless:, mobile:, executable:, endpoint:) do |event|
         report_event(event)
@@ -174,16 +176,15 @@ module MiniCapybaraDriver
 
     def visit(url)
       command("browsingContext.navigate", { context: current_context, url:, wait: "complete" })
-      settled
+      settled(wait_for_app: true)
     end
 
-    def refresh
-      reload
-      settled
-    end
+    def refresh = reload
 
     def reload
-      command("browsingContext.reload", { context: current_context, wait: "complete" })
+      command("browsingContext.reload", { context: current_context, wait: "complete" }).tap do
+        settled(wait_for_app: true)
+      end
     end
 
     def set_offline(offline:)
@@ -453,7 +454,7 @@ module MiniCapybaraDriver
     def resize_window_to(handle, width, height)
       raise Capybara::WindowError if !window_handles.include?(handle)
       command("browsingContext.setViewport", { context: handle, viewport: { width:, height: } })
-      settled if handle == @window
+      settled(after_render: true) if handle == @window
     end
 
     def set_viewport_size(width:, height:)
@@ -576,10 +577,30 @@ module MiniCapybaraDriver
       end
     end
 
-    def settled
-      return unless @settle_script
+    def settled(wait_for_app: false, after_render: false)
+      readiness = @document_ready_script if wait_for_app
+      return unless readiness || @settle_script
 
-      evaluate("() => (#{@settle_script})(#{Capybara.default_max_wait_time * 1000})")
+      timeout_ms = Capybara.default_max_wait_time * 1000
+      if !readiness && !after_render
+        return evaluate("() => (#{@settle_script})(#{timeout_ms})")
+      end
+
+      evaluate(<<~JS)
+        async () => {
+          const deadline = performance.now() + #{timeout_ms};
+          while (!(#{readiness || "true"})) {
+            if (performance.now() >= deadline) {
+              throw new Error("Timed out waiting for the application to load");
+            }
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          if (#{after_render}) {
+            await new Promise(requestAnimationFrame);
+          }
+          return await (#{@settle_script || "() => {}"})(Math.max(0, Math.ceil(deadline - performance.now())));
+        }
+      JS
     end
 
     def send_keys(*keys)
@@ -851,7 +872,7 @@ module MiniCapybaraDriver
 
     def traverse_history(delta)
       command("browsingContext.traverseHistory", { context: current_context, delta: })
-      settled
+      settled(wait_for_app: true)
     end
 
     def perform_actions(type, id, actions, **options)
