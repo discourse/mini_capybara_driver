@@ -20,6 +20,24 @@ module BrowserCapabilities
     assert_css "h1", exact_text: "Frame host"
   end
 
+  def test_preserves_selector_cardinality_and_script_receivers
+    only_on(*CDP_BROWSERS)
+    page.visit("/frame")
+
+    assert_empty page.all("h2", wait: 0)
+    assert_equal ["Frame host"], page.all("h1").map(&:text)
+    page.within_frame("contract-frame") do
+      headline = page.find("h1")
+      assert_equal ["Popup"], page.all(:xpath, "//h1").map(&:text)
+      result = page.evaluate_script("[this === globalThis, arguments[0].textContent, arguments[1]]", headline, "iframe")
+      assert_equal [true, "Popup", "iframe"], result
+    end
+
+    page.visit("/")
+    assert_equal ["Save profile", "Upload"], page.all("form button").map(&:text)
+    assert_equal ["Save profile", "Upload"], page.find("body").all(:xpath, ".//form//button").map(&:text)
+  end
+
   def test_traverses_browser_history
     page.visit("/compose")
     page.visit("/popup")

@@ -7,7 +7,16 @@ require "timeout"
 
 module MiniCapybaraDriver
   class CDPClient
-    SELECTORS = File.read(File.join(__dir__, "browser-selectors.js")).freeze
+    SELECTORS =
+      begin
+        source = File.read(File.join(__dir__, "browser-selectors.js"))
+        <<~JS.freeze
+          function(...args) {
+            const matches = (#{source}).apply(this, args);
+            return matches.length <= 1 ? matches[0] ?? null : matches;
+          }
+        JS
+      end
     KEY_MODIFIER_FLAGS = { "Alt" => 1, "Control" => 2, "Meta" => 4, "Shift" => 8 }.freeze
     MAC_EDITING_COMMANDS = {
       KEY_MODIFIER_FLAGS.fetch("Meta") => {
@@ -25,7 +34,7 @@ module MiniCapybaraDriver
         "ArrowRight" => "moveToRightEndOfLineAndModifySelection",
       }.freeze,
     }.freeze
-    private_constant :KEY_MODIFIER_FLAGS, :MAC_EDITING_COMMANDS
+    private_constant :SELECTORS, :KEY_MODIFIER_FLAGS, :MAC_EDITING_COMMANDS
 
     def initialize(arguments, browser_log:, slow_motion_ms:, &on_event)
       @on_event = on_event
@@ -292,28 +301,30 @@ module MiniCapybaraDriver
       xpath = params["xpath"] == true
       selector = xpath ? params["selector"] : normalize.call(params["selector"])
       steps = params["steps"]&.map { |step| step.is_a?(Integer) ? step : normalize.call(step) }
-      root = params["objectId"]
-      unless root
-        options = { "expression" => "document" }
-        options["contextId"] = params["contextId"] if params["contextId"].is_a?(Integer)
-        root_result = call("Runtime.evaluate", options, session)
-        raise root_result.fetch("exceptionDetails").to_json if root_result["exceptionDetails"]
-        root = root_result.dig("result", "objectId")
-        raise "Document has no object handle" unless root
-      end
+      arguments = [selector, xpath, steps, params["pierceShadow"] == true]
       matches =
-        call_function(
-          session,
-          root,
-          SELECTORS,
-          [
-            value_argument(selector),
-            value_argument(xpath),
-            value_argument(steps),
-            value_argument(params["pierceShadow"] == true),
-          ],
-          by_value: false,
-        )
+        if (root = params["objectId"])
+          call_function(
+            session,
+            root,
+            SELECTORS,
+            arguments.map { |value| value_argument(value) },
+            by_value: false,
+          )
+        else
+          options = { "expression" => "(#{SELECTORS}).apply(document, #{JSON.generate(arguments)})" }
+          options["contextId"] = params["contextId"] if params["contextId"].is_a?(Integer)
+          result = call("Runtime.evaluate", options, session)
+          raise result.fetch("exceptionDetails").to_json if result["exceptionDetails"]
+          result.fetch("result")
+        end
+      case matches["subtype"]
+      when "null"
+        return []
+      when "node"
+        return [matches.fetch("objectId")]
+      end
+
       array_id = matches["objectId"]
       raise "Query returned no array handle" unless array_id
       properties =

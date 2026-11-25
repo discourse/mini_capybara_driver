@@ -88,6 +88,14 @@ module MiniCapybaraDriver
 
     private
 
+    def script_context
+      frame = native_frame
+      return @frame_contexts[frame] if frame
+
+      context = @frame_contexts[@page&.main_frame_id]
+      context if context && context.fetch(:session) == @page.session
+    end
+
     def report_event(event)
       params = event["params"] || {}
       session = event["sessionId"]
@@ -98,6 +106,7 @@ module MiniCapybaraDriver
           @frame_contexts[context.dig("auxData", "frameId")] = {
             session: session,
             context: context.fetch("id"),
+            unique_id: context["uniqueId"],
           }
         end
       when "Runtime.executionContextDestroyed"

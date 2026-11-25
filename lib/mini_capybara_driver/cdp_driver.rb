@@ -388,7 +388,7 @@ module MiniCapybaraDriver
 
     def evaluate_in_frame_contexts(script)
       start
-      main_frame = command("Page.getFrameTree").dig("frameTree", "frame", "id")
+      main_frame = @page.main_frame_id
       contexts = [
         nil,
         *@page.default_contexts.to_a.filter_map do |context, frame|
@@ -510,8 +510,6 @@ module MiniCapybaraDriver
             { expression: "(#{function})()", returnByValue: !return_nodes, awaitPromise: true },
           )
         else
-          object ||=
-            command("Runtime.evaluate", { expression: "globalThis" }).dig("result", "objectId")
           arguments =
             args.map do |arg|
               if arg.is_a?(NativeElementHandle)
@@ -522,10 +520,9 @@ module MiniCapybaraDriver
                 { value: arg }
               end
             end
-          command(
-            "Runtime.callFunctionOn",
+          call_script_function(
+            object,
             {
-              objectId: object,
               functionDeclaration: function,
               arguments: arguments,
               returnByValue: !return_nodes,
@@ -630,7 +627,8 @@ module MiniCapybaraDriver
     end
 
     def status_code
-      frame = command("Page.getFrameTree").dig("frameTree", "frame", "id")
+      start
+      frame = @page.main_frame_id
       context =
         command(
           "Page.createIsolatedWorld",
@@ -808,6 +806,36 @@ module MiniCapybaraDriver
         end
         sleep 0.01
       end
+    end
+
+    def call_script_function(object, parameters)
+      return command("Runtime.callFunctionOn", parameters.merge(objectId: object)) if object
+
+      start
+      if (context = script_context)
+        receiver =
+          if (unique_id = context[:unique_id])
+            { uniqueContextId: unique_id }
+          else
+            { executionContextId: context.fetch(:context) }
+          end
+
+        begin
+          return command(
+            "Runtime.callFunctionOn",
+            parameters.merge(receiver),
+            session: context.fetch(:session),
+          )
+        rescue RuntimeError => error
+          unless error.message.start_with?("Runtime.callFunctionOn: ") &&
+                   error.message.include?('"message":"uniqueContextId not found"')
+            raise
+          end
+        end
+      end
+
+      global = command("Runtime.evaluate", { expression: "globalThis" }).dig("result", "objectId")
+      command("Runtime.callFunctionOn", parameters.merge(objectId: global))
     end
 
     def evaluate_value(expression)
