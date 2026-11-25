@@ -3,9 +3,11 @@ require "tmpdir"
 require "mini_capybara_driver"
 require "capybara/minitest"
 require_relative "browser_contract_app"
+require_relative "browser_capabilities"
 
 class BrowserTest < Minitest::Test
   include Capybara::Minitest::Assertions
+  include BrowserCapabilities
 
   Capybara.server = :puma, { Silent: true }
   Capybara.default_max_wait_time = 5
@@ -23,10 +25,15 @@ class BrowserTest < Minitest::Test
     driver_path: ENV["MINI_CAPYBARA_DRIVER_PATH"],
     endpoint: ENV["MINI_CAPYBARA_ENDPOINT"],
     download_directory: DOWNLOAD_DIRECTORY,
+    settle_script: "() => window.contractSettle?.()",
   }
   binary_option = BROWSER == :webkit ? :browser_path : :executable
   options[binary_option] = ENV["MINI_CAPYBARA_BROWSER_PATH"]
+  options[:document_ready_script] = "!window.contractReadinessPending" unless BROWSER == :firefox
   MiniCapybaraDriver.register(:browser_contract, **options.compact)
+  if %i[chromium edge firefox].include?(BROWSER)
+    MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, mobile: true)
+  end
 
   def self.browser_session
     @page ||= Capybara::Session.new(:browser_contract, BrowserContractApp.new)

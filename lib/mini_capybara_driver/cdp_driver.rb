@@ -567,7 +567,12 @@ module MiniCapybaraDriver
 
       command("Page.navigateToHistoryEntry", { entryId: entry.fetch("id") })
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
-      until command("Page.getNavigationHistory").fetch("currentIndex") == target_index
+      loop do
+        begin
+          break if command("Page.getNavigationHistory").fetch("currentIndex") == target_index
+        rescue RuntimeError => error
+          raise unless error.message.include?("Not attached to an active page")
+        end
         if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
           raise TimeoutError, "Browser history navigation timed out"
         end

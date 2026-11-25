@@ -35,6 +35,21 @@ MINI_CAPYBARA_BROWSER=chromium MINI_CAPYBARA_BROWSER_PATH=/usr/bin/chromium \
 
 Use `MINI_CAPYBARA_BROWSER_PATH` for Chromium, Edge, Firefox, or MiniBrowser, `MINI_CAPYBARA_DRIVER_PATH` for the classic WebDriver executable, and `MINI_CAPYBARA_ENDPOINT` for a remote endpoint. Set `MINI_CAPYBARA_HEADLESS=0` to run headed. Safari download tests require a dedicated `MINI_CAPYBARA_DOWNLOAD_DIRECTORY` writable by Safari and the test runner.
 
+The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed and headless Chromium, Edge, Firefox, and WebKitGTK on Ubuntu, plus headed Safari on macOS. The contract exercises Capybara against a Rack fixture.
+
+| Capability | Browsers exercised |
+| --- | --- |
+| Navigation, forms, frames, input, dialogs, console diagnostics, cookies, reset, uploads, screenshots, and application settlement | All five |
+| Application document readiness | Chromium, Edge, Safari, WebKitGTK |
+| Concurrent sessions | Chromium, Edge, Firefox, local WebKitGTK |
+| Completed downloads | Chromium, Edge, Firefox, Safari with a download directory |
+| Request interception and events, offline mode, response status, document preload and its diagnostics, clock, timezone, and mobile touch | Chromium, Edge, Firefox |
+| Color scheme emulation | Chromium, Edge, Firefox 159 or newer |
+| Text, HTML, and PNG clipboard | Chromium, Edge, local headless Firefox. PNG requires Firefox 158 or newer. |
+| Browser permissions, native HTML drag, virtual WebAuthn, tracing, and video | Chromium, Edge |
+
+Video tests require FFmpeg with the `libvpx-vp9` encoder.
+
 ## Local Discourse integration
 
 The Discourse checkout uses `tmp/mini_capybara_driver` as a Bundler path. With both repositories on the same filesystem, link the gem from the Discourse worktree before running `bundle install`.

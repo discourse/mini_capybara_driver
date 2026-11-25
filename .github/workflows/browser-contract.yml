@@ -1,0 +1,88 @@
+name: Browser contract
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: ${{ matrix.browser }} ${{ matrix.mode }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, edge, firefox, webkit]
+        mode: [headless, headed]
+        os: [ubuntu-24.04]
+        include:
+          - browser: safari
+            mode: headed
+            os: macos-15
+
+    env:
+      MINI_CAPYBARA_BROWSER: ${{ matrix.browser }}
+      MINI_CAPYBARA_HEADLESS: ${{ matrix.mode == 'headless' && '1' || '0' }}
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+
+      - name: Install WebKitGTK
+        if: matrix.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y webkit2gtk-driver xvfb xauth
+
+      - name: Install virtual display tools if needed
+        if: runner.os == 'Linux' && matrix.mode == 'headed' && matrix.browser != 'webkit'
+        run: |
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y xvfb xauth
+          fi
+
+      - name: Install FFmpeg if needed
+        if: matrix.browser == 'chromium' || matrix.browser == 'edge'
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+
+      - name: Enable Safari WebDriver
+        if: matrix.browser == 'safari'
+        run: sudo safaridriver --enable
+
+      - name: Run browser contract
+        shell: bash
+        run: |
+          case "$MINI_CAPYBARA_BROWSER" in
+            chromium) export MINI_CAPYBARA_BROWSER_PATH="$(command -v chromium)" ;;
+            edge) export MINI_CAPYBARA_BROWSER_PATH="$(command -v microsoft-edge)" ;;
+            firefox) export MINI_CAPYBARA_BROWSER_PATH="$(command -v firefox)" ;;
+            webkit)
+              export MINI_CAPYBARA_DRIVER_PATH="$(command -v WebKitWebDriver)"
+              export MINI_CAPYBARA_BROWSER_PATH=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser
+              test -x "$MINI_CAPYBARA_BROWSER_PATH"
+              ;;
+            safari)
+              export MINI_CAPYBARA_DOWNLOAD_DIRECTORY="$HOME/Downloads"
+              mkdir -p "$MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
+              ;;
+          esac
+
+          command=(bundle exec ruby -Ilib test/browser_test.rb --seed 44156 --verbose)
+          if [[ "$RUNNER_OS" == Linux && "$MINI_CAPYBARA_HEADLESS" == 0 ]]; then
+            xvfb-run -a -s '-screen 0 1920x1600x24' "${command[@]}"
+          else
+            "${command[@]}"
+          fi

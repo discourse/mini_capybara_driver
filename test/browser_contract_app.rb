@@ -52,6 +52,65 @@ class BrowserContractApp
   HTML
   private_constant :COMPOSE
 
+  DRAG = <<~HTML
+    <!doctype html>
+    <div id="drag-source" draggable="true">Drag source</div>
+    <div id="drop-target" style="margin-top: 80px; padding: 32px">Drop here</div>
+    <script>
+      const source = document.querySelector("#drag-source");
+      const target = document.querySelector("#drop-target");
+      source.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", "browser contract"));
+      target.addEventListener("dragover", event => event.preventDefault());
+      target.addEventListener("drop", event => {
+        event.preventDefault();
+        target.textContent = `Dropped ${event.dataTransfer.getData("text/plain")}`;
+      });
+    </script>
+  HTML
+  private_constant :DRAG
+
+  READINESS = <<~HTML
+    <p id="ready-result">Loading</p>
+    <script>
+      window.contractReadinessPending = true;
+      setTimeout(() => {
+        document.querySelector("#ready-result").textContent = "Ready";
+        window.contractReadinessPending = false;
+      }, 200);
+    </script>
+  HTML
+  private_constant :READINESS
+
+  HOOKS = <<~HTML
+    <button type="button" id="settle-control">Update status</button>
+    <p id="settle-result">Ready</p>
+    <script>
+      const output = document.querySelector("#settle-result");
+      let pending = Promise.resolve();
+      window.contractSettle = () => pending;
+      document.querySelector("#settle-control").addEventListener("click", () => {
+        output.textContent = "Updating";
+        pending = new Promise(resolve => setTimeout(() => {
+          output.textContent = "Settled";
+          resolve();
+        }, 150));
+      });
+    </script>
+  HTML
+  private_constant :HOOKS
+
+  TOUCH = <<~HTML
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <button style="width: 100px; height: 100px">Touch target</button>
+    <p id="touch-result"></p>
+    <script>
+      document.querySelector("button").addEventListener("touchstart", event => {
+        document.querySelector("#touch-result").textContent = event.isTrusted ? "Trusted touch" : "Synthetic touch";
+      });
+    </script>
+  HTML
+  private_constant :TOUCH
+
   def call(env)
     request = Rack::Request.new(env)
     body =
@@ -66,6 +125,24 @@ class BrowserContractApp
         '<script>location.replace("/popup")</script>'
       when "/popup"
         "<title>Popup</title><h1>Popup</h1>"
+      when "/frame"
+        '<h1>Frame host</h1><iframe id="contract-frame" src="/popup"></iframe>'
+      when "/cookie"
+        "Cookie seen: #{Rack::Utils.escape_html(request.cookies.fetch("contract", ""))}"
+      when "/preload"
+        '<p id="preload"></p><script>document.querySelector("#preload").textContent = window.contractPreload ?? "Missing preload"</script>'
+      when "/status"
+        return [503, { "content-type" => "text/plain" }, ["Contract unavailable"]]
+      when "/drag"
+        return [200, { "content-type" => "text/html" }, [DRAG]]
+      when "/dialog"
+        '<button onclick="alert(\'Browser contract alert\')">Open alert</button>'
+      when "/readiness"
+        READINESS
+      when "/hooks"
+        HOOKS
+      when "/touch"
+        TOUCH
       when "/profile"
         Rack::Utils.escape_html(request.params.values_at("name", "updates", "color").join(" / "))
       when "/upload"
