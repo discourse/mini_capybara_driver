@@ -60,6 +60,7 @@ module MiniCapybaraDriver
       track_network: false,
       ffmpeg_path: "ffmpeg",
       block_service_workers: false,
+      preload_script: nil,
       download_root: nil,
       document_ready_script: nil,
       settle_script: nil
@@ -80,7 +81,19 @@ module MiniCapybaraDriver
       @override_viewport = override_viewport
       @track_network = track_network
       @ffmpeg_path = ffmpeg_path
-      @block_service_workers = block_service_workers
+      @preload_script =
+        if block_service_workers
+          <<~JS
+            #{preload_script}
+            if (navigator.serviceWorker) {
+              navigator.serviceWorker.register = async () => {
+                console.warn('Service Worker registration blocked by system driver');
+              };
+            }
+          JS
+        else
+          preload_script
+        end
       @download_root = download_root
       @loaded_document = "document.readyState === 'complete'"
       @ready_document =
@@ -978,14 +991,8 @@ module MiniCapybaraDriver
         command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 })
         command("Emulation.setUserAgentOverride", { userAgent: @mobile_user_agent }) if @mobile_user_agent
       end
-      if @block_service_workers
-        command(
-          "Page.addScriptToEvaluateOnNewDocument",
-          {
-            source:
-              "if (navigator.serviceWorker) navigator.serviceWorker.register = async () => { console.warn('Service Worker registration blocked by system driver'); };",
-          },
-        )
+      if @preload_script
+        command("Page.addScriptToEvaluateOnNewDocument", { source: @preload_script })
       end
     end
 

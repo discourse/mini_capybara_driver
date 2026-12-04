@@ -24,6 +24,8 @@ Set `headless: false` for a visible window. Safari and WebKitGTK accept an optio
 
 Capybara handles polling and retries. Applications can supply a JavaScript `settle_script:` function for asynchronous work after input. Applications can also supply a `document_ready_script:` expression to check before completing navigation.
 
+Use `preload_script:` with Chromium or Edge to run JavaScript before page scripts. It applies to documents in pages opened by the driver and to frames that share the page's browser process.
+
 ## Browser tests
 
 Run `bundle install` and select an installed browser.

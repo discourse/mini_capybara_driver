@@ -98,6 +98,28 @@ module BrowserCapabilities
     assert_css "#preload", exact_text: "Missing preload"
   end
 
+  def test_runs_the_launch_preload_in_driver_opened_pages_and_frames
+    only_on(*CDP_BROWSERS)
+    preloaded = Capybara::Session.new(:preloaded_browser_contract, page.app)
+
+    preloaded.visit("/preload")
+    assert_css preloaded, "#preload", exact_text: "Preloaded"
+    result = preloaded.evaluate_async_script(<<~JS)
+      const done = arguments[0];
+      navigator.serviceWorker.register("/missing-worker.js").then(() => done("Blocked"), error => done(error.message));
+    JS
+    assert_equal "Blocked", result
+
+    preloaded.within_window(preloaded.open_new_window) do
+      preloaded.visit("/preload-frame")
+      preloaded.within_frame("preload-frame") do
+        assert_css preloaded, "#preload", exact_text: "Preloaded"
+      end
+    end
+  ensure
+    preloaded&.quit
+  end
+
   def test_reports_requests_and_navigation_response_status
     only_on(*DEVTOOLS_BROWSERS)
     requests = Queue.new

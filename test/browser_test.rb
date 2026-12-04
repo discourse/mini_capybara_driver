@@ -34,6 +34,14 @@ class BrowserTest < Minitest::Test
   if %i[chromium edge firefox].include?(BROWSER)
     MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, mobile: true)
   end
+  if %i[chromium edge].include?(BROWSER)
+    MiniCapybaraDriver.register(
+      :preloaded_browser_contract,
+      **options.compact,
+      preload_script: 'window.contractPreload = "Preloaded";',
+      block_service_workers: true,
+    )
+  end
 
   def self.browser_session
     @page ||= Capybara::Session.new(:browser_contract, BrowserContractApp.new)

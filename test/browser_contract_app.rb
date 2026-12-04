@@ -149,6 +149,8 @@ class BrowserContractApp
         "Cookie seen: #{Rack::Utils.escape_html(request.cookies.fetch("contract", ""))}"
       when "/preload"
         '<p id="preload"></p><script>document.querySelector("#preload").textContent = window.contractPreload ?? "Missing preload"</script>'
+      when "/preload-frame"
+        '<iframe id="preload-frame" src="/preload"></iframe>'
       when "/status"
         return [503, { "content-type" => "text/plain" }, ["Contract unavailable"]]
       when "/drag"
