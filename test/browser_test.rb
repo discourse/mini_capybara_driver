@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "tmpdir"
+require "uri"
 require "mini_capybara_driver"
 require "capybara/minitest"
 require_relative "browser_contract_app"
@@ -125,22 +126,23 @@ class BrowserTest < Minitest::Test
     end
   end
 
-  def test_switches_to_a_popup_and_back
+  def test_opens_a_tab_and_switches_back
     original = page.current_window
-    popup = page.window_opened_by { page.click_link("Open popup") }
+    tab = page.open_new_window
 
-    page.within_window(popup) do
+    page.within_window(tab) do
+      page.visit("/popup")
       assert_current_path "/popup"
       assert_css "h1", text: "Popup"
     end
 
     assert_equal original, page.current_window
-    popup.close
-    assert popup.closed?
+    tab.close
+    assert tab.closed?
   end
 
   def test_reset_clears_cookies_storage_and_extra_windows
-    page.execute_script(<<~JS)
+    write_state = <<~JS
       localStorage.setItem("contract", "present");
       sessionStorage.setItem("contract", "present");
       document.cookie = "contract=present; path=/";
@@ -152,16 +154,37 @@ class BrowserTest < Minitest::Test
         document.cookie.includes("contract=present")
       ]
     JS
-    assert_equal ["present", "present", true], page.evaluate_script(read_state)
-    popup = page.open_new_window
+    stored_state = ["present", "present", true]
+    empty_state = [nil, nil, false]
+    paths_to_check = ["/"]
+
+    original = page.current_window
+    page.execute_script(write_state)
+    assert_equal stored_state, page.evaluate_script(read_state)
+    popup = page.window_opened_by { page.click_link("Open popup") }
     assert_equal 2, page.windows.size
+
+    if CDP_BROWSERS.include?(BROWSER)
+      second_origin = URI(page.current_url)
+      second_origin.host = second_origin.host == "localhost" ? "127.0.0.1" : "localhost"
+      paths_to_check << second_origin.to_s
+      page.within_window(popup) do
+        page.visit(second_origin.to_s)
+        assert_equal empty_state, page.evaluate_script(read_state)
+        page.execute_script(write_state)
+        assert_equal stored_state, page.evaluate_script(read_state)
+      end
+    end
 
     page.reset!
 
     assert_equal 1, page.windows.size
+    assert original.closed?
     assert popup.closed?
-    page.visit("/")
-    assert_equal [nil, nil, false], page.evaluate_script(read_state)
+    paths_to_check.each do |path|
+      page.visit(path)
+      assert_equal empty_state, page.evaluate_script(read_state)
+    end
   end
 
   def test_saves_a_png_screenshot
