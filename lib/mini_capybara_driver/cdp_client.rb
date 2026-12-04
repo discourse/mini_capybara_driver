@@ -7,6 +7,9 @@ require "timeout"
 
 module MiniCapybaraDriver
   class CDPClient
+    class ConnectionClosed < IOError
+    end
+
     SELECTORS =
       begin
         source = File.read(File.join(__dir__, "browser-selectors.js"))
@@ -86,11 +89,13 @@ module MiniCapybaraDriver
       notify("Page.handleJavaScriptDialog", { accept: }, session:)
     end
 
+    def closed? = @mutex.synchronize { !@closed_error.nil? }
+
     def notify(method, params = {}, session: nil)
       id = @mutex.synchronize { @sequence += 1 }
       request = { id:, method:, params: }
       request[:sessionId] = session if session
-      @write_mutex.synchronize { @commands.write(JSON.generate(request), "\0") }
+      write_request(request)
       nil
     end
 
@@ -144,7 +149,7 @@ module MiniCapybaraDriver
     rescue StandardError => error
       fail_pending(error)
     ensure
-      fail_pending(IOError.new("Chrome CDP connection closed"))
+      fail_pending(ConnectionClosed.new("Chrome CDP connection closed"))
     end
 
     def fail_pending(error)
@@ -153,6 +158,14 @@ module MiniCapybaraDriver
         @pending.each_value { |queue| queue << error }
         @pending.clear
       end
+    end
+
+    def write_request(request)
+      @write_mutex.synchronize { @commands.write(JSON.generate(request), "\0") }
+    rescue IOError, Errno::EPIPE => error
+      closed = ConnectionClosed.new("Chrome CDP connection closed: #{error.message}")
+      fail_pending(closed)
+      raise closed
     end
 
     def call(method, params = {}, session = nil)
@@ -166,7 +179,7 @@ module MiniCapybaraDriver
       end
       request = { id: id, method: method, params: params }
       request[:sessionId] = session if session
-      @write_mutex.synchronize { @commands.write(JSON.generate(request), "\0") }
+      write_request(request)
       response = response_queue.pop(timeout: 30)
       raise Timeout::Error, "CDP command timed out: #{method}" unless response
       raise response if response.is_a?(Exception)

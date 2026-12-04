@@ -61,7 +61,21 @@ module MiniCapybaraDriver
       end
     end
 
-    def reset!
+    def quit
+      @download_mutex.synchronize do
+        @downloads_closed = true
+        @downloads.clear
+        @download_condition.broadcast
+      end
+      super
+    ensure
+      FileUtils.rm_rf(@download_directory) if @download_directory
+      @download_directory = nil
+    end
+
+    private
+
+    def reset_browser
       if @client
         pending =
           @download_mutex.synchronize do
@@ -81,18 +95,6 @@ module MiniCapybaraDriver
       super
     end
 
-    def quit
-      @download_mutex.synchronize do
-        @downloads_closed = true
-        @download_condition.broadcast
-      end
-      super
-    ensure
-      FileUtils.rm_rf(@download_directory) if @download_directory
-    end
-
-    private
-
     def initialize_page(info)
       super
       configure_downloads(@page.context_id) if @download_directory && @page.context_id != @context_id
@@ -103,8 +105,9 @@ module MiniCapybaraDriver
     end
 
     def start
-      return if @client
+      previous_client = @client
       super
+      return if @client.equal?(previous_client)
       @download_mutex.synchronize { @downloads_closed = false }
       FileUtils.mkdir_p(@download_root) if @download_root
       @download_directory = Dir.mktmpdir("mini-capybara-downloads-", @download_root)

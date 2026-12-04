@@ -1,4 +1,5 @@
 require "json"
+require "timeout"
 
 module BrowserCapabilities
   CDP_BROWSERS = %i[chromium edge].freeze
@@ -192,6 +193,37 @@ module BrowserCapabilities
     assert_equal "first", page.evaluate_script('localStorage.getItem("contract")')
   ensure
     second&.quit
+  end
+
+  def test_recovers_from_a_browser_exit_on_reset
+    only_on(*CDP_BROWSERS)
+    recovery = Capybara::Session.new(:browser_contract, page.app)
+    recovery.visit("/")
+    previous_window = recovery.current_window
+    retained_upload = recovery.driver.retain_uploads([__FILE__]).fetch(0)
+    recovery.execute_script('localStorage.setItem("contract", "before exit")')
+
+    recovery.driver.with_browser_page do |browser|
+      assert_raises(IOError) do
+        Timeout.timeout(5) do
+          browser.command("Browser.close", browser: true)
+          loop do
+            browser.command("Browser.getVersion", browser: true)
+            sleep 0.01
+          end
+        end
+      end
+    end
+
+    recovery.reset!
+    refute File.exist?(retained_upload)
+    recovery.visit("/")
+
+    assert previous_window.closed?
+    assert_equal 1, recovery.windows.size
+    assert_nil recovery.evaluate_script('localStorage.getItem("contract")')
+  ensure
+    recovery&.quit
   end
 
   def test_grants_browser_permissions_until_reset

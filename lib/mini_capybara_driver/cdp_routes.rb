@@ -33,20 +33,26 @@ module MiniCapybaraDriver
       @routing_errors << error
     end
 
-    def reset!
+    def quit
+      @pages_by_target.values.each do |state|
+        state.routes&.close
+      rescue CDPClient::ConnectionClosed
+        next
+      end
+    ensure
+      @routing_errors.clear
+      super
+    end
+
+    private
+
+    def reset_browser
       @pages_by_target.values.each { |state| state.routes&.close }
       error = @routing_errors.pop(timeout: 0)
       @routing_errors.clear
       super
       raise error if error
     end
-
-    def quit
-      @pages_by_target.values.each { |state| state.routes&.close }
-      super
-    end
-
-    private
 
     def report_event(event)
       if event["method"] == "Fetch.requestPaused"

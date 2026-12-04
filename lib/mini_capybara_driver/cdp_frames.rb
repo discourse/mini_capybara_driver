@@ -81,12 +81,20 @@ module MiniCapybaraDriver
       super(method, params, browser: browser, session: session)
     end
 
-    def reset!
-      @frame_stacks.clear
+    def quit
       super
+    ensure
+      @frame_contexts.clear
+      @frame_targets.clear
+      @frame_stacks.clear
     end
 
     private
+
+    def reset_browser
+      @frame_stacks.clear
+      super
+    end
 
     def script_context
       frame = native_frame

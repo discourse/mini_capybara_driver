@@ -552,6 +552,7 @@ module MiniCapybaraDriver
     end
 
     def visit(url)
+      start
       previous_loader = command("Page.getFrameTree").dig("frameTree", "frame", "loaderId")
       result = command("Page.navigate", { url: url })
       raise result["errorText"] if result["errorText"]
@@ -752,6 +753,16 @@ module MiniCapybaraDriver
 
     def reset!
       return unless @client
+      return quit if @client.closed?
+
+      reset_browser
+    rescue CDPClient::ConnectionClosed
+      quit
+    end
+
+    private
+
+    def reset_browser
       previous_tabs = window_handles
       @cdp_sessions.each(&:detach)
       @cdp_sessions.clear
@@ -778,8 +789,6 @@ module MiniCapybaraDriver
       command("Browser.resetPermissions", { browserContextId: @context_id }.compact, browser: true)
       @permissions = {}
     end
-
-    private
 
     def dispatch_touch(type, point = nil)
       touch_points = point ? [point.merge(radiusX: 1, radiusY: 1, force: 1, id: 0)] : []
@@ -921,17 +930,20 @@ module MiniCapybaraDriver
       @client&.quit
     ensure
       @client = nil
+      @cdp_sessions.each(&:discard)
+      @cdp_sessions.clear
+      @pages_by_target.clear
+      @pages_by_session.clear
+      @owned_contexts.clear
+      @page = @permissions = nil
       FileUtils.remove_entry(@profile) if @profile && File.directory?(@profile)
       @profile = nil
       @upload_directory = nil
     end
 
     def start
-      return if @client
-      @pages_by_target.clear
-      @pages_by_session.clear
-      @owned_contexts.clear
-      @page = nil
+      return if @client && !@client.closed?
+      quit if @client
       @profile = Dir.mktmpdir("mini-capybara-")
       launch_args = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
       launch_args -= %w[--headless --hide-scrollbars] unless @headless
@@ -1345,12 +1357,14 @@ module MiniCapybaraDriver
     def detach
       return unless @session
       @driver.command("Target.detachFromTarget", { sessionId: @session }, browser: true)
-      @session = nil
+      discard
     end
 
     def closed_by_browser(session)
-      @session = nil if @session == session
+      discard if @session == session
     end
+
+    def discard = @session = nil
   end
 
   class NativeSystemNode < Capybara::Driver::Node
