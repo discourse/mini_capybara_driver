@@ -43,6 +43,14 @@ class BrowserTest < Minitest::Test
       block_service_workers: true,
     )
   end
+  if BROWSER == :chromium
+    MiniCapybaraDriver.register(
+      :reusable_browser_contract,
+      **options.compact,
+      reuse_page: true,
+      block_service_workers: true,
+    )
+  end
 
   def self.browser_session
     @page ||= Capybara::Session.new(:browser_contract, BrowserContractApp.new)
@@ -202,6 +210,66 @@ class BrowserTest < Minitest::Test
       page.visit(path)
       assert_equal empty_state, page.evaluate_script(read_state)
     end
+  end
+
+  def test_reuses_a_clean_tab_and_clears_document_and_browsing_state
+    skip "Requires Chromium page reuse" unless BROWSER == :chromium
+
+    session = Capybara::Session.new(:reusable_browser_contract, BrowserContractApp.new)
+    session.visit("/")
+    session.reset!
+    session.visit("/")
+    window = session.current_window
+    reset_url = "#{session.server.base_url}/reset-page"
+    session.visit("/popup")
+
+    2.times do
+      session.execute_script(<<~JS)
+        sessionStorage.setItem("example", "session");
+        localStorage.setItem("example", "local");
+        document.cookie = "example=cookie; path=/";
+        window.name = "example";
+        window.exampleState = true;
+      JS
+      assert session.driver.with_page_reuse(reset_url:) { session.reset! }
+      assert_equal window, session.current_window
+      assert_equal reset_url, session.current_url
+      assert_nil session.evaluate_script("window.exampleState")
+      assert_equal "", session.evaluate_script("window.name")
+      assert_equal [nil, nil, ""], session.evaluate_script(
+        '[sessionStorage.getItem("example"), localStorage.getItem("example"), document.cookie]',
+      )
+      session.go_back
+      assert_equal reset_url, session.current_url
+    end
+
+    session.reset!
+    assert window.closed?
+  ensure
+    session&.quit
+  end
+
+  def test_replaces_the_tab_after_a_cross_origin_round_trip
+    skip "Requires Chromium page reuse" unless BROWSER == :chromium
+
+    session = Capybara::Session.new(:reusable_browser_contract, BrowserContractApp.new)
+    session.visit("/")
+    session.reset!
+    session.visit("/")
+    window = session.current_window
+    reset_url = "#{session.server.base_url}/reset-page"
+    second_origin = URI(session.current_url)
+    second_origin.host = second_origin.host == "localhost" ? "127.0.0.1" : "localhost"
+    session.visit(second_origin.to_s)
+    session.execute_script('sessionStorage.setItem("example", "other origin")')
+    session.visit("/")
+
+    refute session.driver.with_page_reuse(reset_url:) { session.reset! }
+    assert window.closed?
+    session.visit(second_origin.to_s)
+    assert_nil session.evaluate_script('sessionStorage.getItem("example")')
+  ensure
+    session&.quit
   end
 
   def test_saves_a_png_screenshot

@@ -5,6 +5,7 @@ require "json"
 require_relative "cdp_client"
 require "tmpdir"
 require "base64"
+require "uri"
 require_relative "cdp_clock"
 require_relative "cdp_page"
 require_relative "cdp_frames"
@@ -38,7 +39,47 @@ module MiniCapybaraDriver
       meta: "Meta",
       shift: "Shift",
     }.freeze
-    private_constant :KEY_MODIFIERS
+    REUSABLE_PAGE_HEAP_BYTES = 128 * 1024 * 1024
+    PAGE_REUSE_TARGET_TYPES = %w[page worker shared_worker service_worker].freeze
+    REUSE_SAFE_COMMANDS = Set.new(%w[
+      Browser.resetPermissions
+      DOM.describeNode
+      DOM.scrollIntoViewIfNeeded
+      DOM.setFileInputFiles
+      Driver.click
+      Driver.fill
+      Driver.find
+      Driver.hover
+      Driver.resetMouse
+      Driver.scroll
+      Driver.selectOption
+      Driver.sendKeys
+      Driver.setChecked
+      Driver.setValue
+      Page.captureScreenshot
+      Page.createIsolatedWorld
+      Page.enable
+      Page.getFrameTree
+      Page.getNavigationHistory
+      Page.navigate
+      Page.navigateToHistoryEntry
+      Page.reload
+      Page.resetNavigationHistory
+      Runtime.callFunctionOn
+      Runtime.discardConsoleEntries
+      Runtime.evaluate
+      Runtime.getHeapUsage
+      Runtime.getProperties
+      Runtime.releaseObject
+      Storage.clearDataForOrigin
+      Storage.getCookies
+      Storage.setCookies
+      Target.getTargets
+    ]).freeze
+    private_constant :KEY_MODIFIERS,
+                     :REUSABLE_PAGE_HEAP_BYTES,
+                     :PAGE_REUSE_TARGET_TYPES,
+                     :REUSE_SAFE_COMMANDS
 
     attr_reader :app
 
@@ -51,6 +92,7 @@ module MiniCapybaraDriver
       color_scheme: nil,
       fresh_context_on_reset: false,
       persistent_profile: false,
+      reuse_page: false,
       device_scale_factor: 1,
       mobile_user_agent: nil,
       browser_log: File::NULL,
@@ -72,6 +114,7 @@ module MiniCapybaraDriver
       @headless = headless
       @fresh_context_on_reset = fresh_context_on_reset
       @persistent_profile = persistent_profile
+      @reuse_page = reuse_page && block_service_workers && !fresh_context_on_reset && !track_network
       @color_scheme = color_scheme
       @device_scale_factor = device_scale_factor
       @mobile_user_agent = mobile_user_agent
@@ -203,8 +246,7 @@ module MiniCapybaraDriver
 
     def window_handles
       start
-      command("Target.getTargets", {}, browser: true)
-        .fetch("targetInfos")
+      browser_targets
         .select { |target| target["type"] == "page" }
         .map { |target| target.fetch("targetId") }
     end
@@ -451,6 +493,9 @@ module MiniCapybaraDriver
     def command(method, params = {}, browser: false, session: nil)
       start unless @client
       raise NoSuchWindowError, "No active page for #{method}" unless browser || session || @page
+      if @reuse_page && @page && !REUSE_SAFE_COMMANDS.include?(method)
+        @page.reuse_unsafe = true
+      end
       session = browser ? nil : session || @page.session
       result = @client.command(method, params, session:)
       @pages_by_session[session]&.raise_callback_error! if session
@@ -756,9 +801,31 @@ module MiniCapybaraDriver
       quit
     end
 
+    def with_page_reuse(reset_url:)
+      previous = @page_reuse_url
+      if @reuse_page
+        url = URI(reset_url)
+        raise ArgumentError, "Page reuse requires an HTTP(S) reset URL" unless url.is_a?(URI::HTTP)
+        @page_reuse_url = url
+      end
+      @reused_page = false
+      yield
+      @reused_page
+    ensure
+      @page_reuse_url = previous
+      @reused_page = false
+    end
+
     private
 
     def reset_browser
+      @reused_page = false
+      if reuse_browser_page
+        clear_example_state
+        @reused_page = true
+        return
+      end
+
       previous_tabs = window_handles
       @cdp_sessions.each(&:detach)
       @cdp_sessions.clear
@@ -777,6 +844,68 @@ module MiniCapybaraDriver
         command("Target.disposeBrowserContext", { browserContextId: context_id }, browser: true)
       end
       @owned_contexts.clear
+      clear_example_state
+      @page.reuse_unsafe = false if @reuse_page
+    end
+
+    def browser_targets
+      command("Target.getTargets", {}, browser: true).fetch("targetInfos")
+    end
+
+    def sole_browser_page?
+      targets = browser_targets.select { |target| PAGE_REUSE_TARGET_TYPES.include?(target["type"]) }
+      targets.size == 1 && targets.first["targetId"] == @page&.target && !targets.first["openerId"]
+    end
+
+    def reuse_browser_page
+      return false unless @page_reuse_url && @page && !@page.reuse_unsafe && !@page.clock && !@page.routes
+      return false unless @page.context_id == @context_id && @page.reuse_origin == @page_reuse_url.origin
+      return false unless sole_browser_page?
+      return false if command("Runtime.getHeapUsage").fetch("usedSize") > REUSABLE_PAGE_HEAP_BYTES
+
+      reset_current_document && !@page&.reuse_unsafe && sole_browser_page?
+    rescue StaleElement, NoSuchWindowError, Timeout::Error
+      false
+    rescue RuntimeError => error
+      raise unless document_replaced?(error) ||
+        error.message.start_with?("Page.navigate: ", "Page.resetNavigationHistory: ", "Runtime.getHeapUsage: ", "Runtime.discardConsoleEntries: ")
+      false
+    end
+
+    def reset_current_document
+      @page.callbacks.clear
+      navigation = command("Page.navigate", { url: @page_reuse_url.to_s })
+      loader_id = navigation["loaderId"]
+      return false if navigation["errorText"] || !loader_id
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.75
+      loop do
+        if command("Page.getFrameTree").dig("frameTree", "frame", "loaderId") == loader_id &&
+             evaluate_value(<<~JS)
+               (() => {
+                 if (location.href !== #{@page_reuse_url.to_s.to_json} || document.readyState !== "complete" ||
+                     performance.getEntriesByType("navigation")[0]?.responseStatus !== 200 ||
+                     document.querySelector('meta[name="mini-capybara-reset"]')?.content !== "1") return false;
+                 sessionStorage.clear();
+                 window.name = "";
+                 return true;
+               })()
+             JS
+          break
+        end
+        return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+        sleep 0.01
+      end
+
+      return false if @page.reuse_unsafe
+
+      command("Page.resetNavigationHistory")
+      command("Runtime.discardConsoleEntries")
+      true
+    end
+
+    def clear_example_state
       clear_uploads
       @mouse&.reset
       unless @fresh_context_on_reset
@@ -1021,6 +1150,7 @@ module MiniCapybaraDriver
       if @preload_script
         command("Page.addScriptToEvaluateOnNewDocument", { source: @preload_script })
       end
+      @page.reuse_unsafe = false if @reuse_page
     end
 
     def enable_network_wait
@@ -1048,6 +1178,9 @@ module MiniCapybaraDriver
         @trace_stream&.push(event.dig("params", "stream"))
         return
       end
+      if @reuse_page && @page && event["method"] == "Browser.downloadWillBegin"
+        @page.reuse_unsafe = true
+      end
       if event["method"] == "Target.detachedFromTarget"
         @cdp_sessions.each do |connection|
           connection.closed_by_browser(event.dig("params", "sessionId"))
@@ -1065,6 +1198,7 @@ module MiniCapybaraDriver
       state = @pages_by_session[event["sessionId"]]
       return unless state
       params = event["params"] || {}
+      track_page_reuse(state, event["method"], params) if @reuse_page && !state.reuse_unsafe
       case event["method"]
       when "Page.screencastFrame"
         record_screen_frame(params, state.session)
@@ -1130,6 +1264,22 @@ module MiniCapybaraDriver
         stack = details.dig("exception", "description") || details["text"]
         error = PageError.new(stack.lines.first.to_s.chomp, stack)
         state.emit("pageerror", error)
+      end
+    end
+
+    def track_page_reuse(page, method, params)
+      case method
+      when "Page.frameAttached", "Page.windowOpen", "Page.javascriptDialogOpening"
+        page.reuse_unsafe = true
+      when "Page.frameNavigated"
+        frame = params.fetch("frame")
+        return if frame["url"] == "about:blank"
+
+        origin = frame["securityOrigin"]
+        page.reuse_origin ||= origin
+        page.reuse_unsafe =
+          !origin&.start_with?("http://", "https://") || origin != page.reuse_origin ||
+            frame["parentId"] || frame["unreachableUrl"]
       end
     end
   end

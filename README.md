@@ -26,6 +26,13 @@ Capybara handles polling and retries. Applications can supply a JavaScript `sett
 
 Use `preload_script:` with Chromium or Edge to run JavaScript before page scripts. It applies to documents in pages opened by the driver and to frames that share the page's browser process.
 
+Chromium can retain an eligible tab between examples with `reuse_page: true`
+and `block_service_workers: true`. Wrap the example teardown reset in
+`driver.with_page_reuse(reset_url:) { session.reset! }`. Serve the reset URL
+on the application origin with status 200 and a blank HTML document containing
+`<meta name="mini-capybara-reset" content="1">`. The regular reset replaces
+the tab when the browser state requires it.
+
 ## Browser tests
 
 Run `bundle install` and select an installed browser.

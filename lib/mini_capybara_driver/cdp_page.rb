@@ -9,7 +9,9 @@ module MiniCapybaraDriver
                   :pending_requests,
                   :last_network_activity,
                   :input_navigation_pending,
-                  :main_frame_id
+                  :main_frame_id,
+                  :reuse_origin,
+                  :reuse_unsafe
 
     def initialize(target:, session:, viewport:, context_id: nil)
       @target = target

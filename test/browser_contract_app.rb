@@ -152,6 +152,8 @@ class BrowserContractApp
         HTML
       when "/popup"
         "<title>Popup</title><h1>Popup</h1>"
+      when "/reset-page"
+        '<!doctype html><meta name="mini-capybara-reset" content="1">'
       when "/frame"
         '<h1>Frame host</h1><iframe id="contract-frame" src="/popup"></iframe>'
       when "/cookie"
