@@ -113,6 +113,23 @@ class BrowserTest < Minitest::Test
     assert_css "h1", exact_text: "Popup"
   end
 
+  def test_waits_for_the_destination_when_app_settlement_redirects
+    skip "Requires CDP navigation" unless CDP_BROWSERS.include?(BROWSER)
+
+    page.visit("/settlement-redirect")
+
+    assert_equal "/readiness", page.evaluate_script("location.pathname")
+    assert_equal false, page.evaluate_script("window.contractReadinessPending")
+  end
+
+  def test_reports_application_readiness_errors
+    skip "Requires CDP navigation" unless CDP_BROWSERS.include?(BROWSER)
+
+    error = assert_raises(RuntimeError) { page.visit("/readiness-error") }
+
+    assert_match "Cannot find context in the application", error.message
+  end
+
   def test_uploads_a_file_with_a_form
     Dir.mktmpdir do |directory|
       path = File.join(directory, "notes.txt")

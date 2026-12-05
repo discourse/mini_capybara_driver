@@ -141,6 +141,15 @@ class BrowserContractApp
         return [302, { "location" => "/compose", "content-type" => "text/plain" }, ["Redirecting"]]
       when "/client-redirect"
         '<script>location.replace("/popup")</script>'
+      when "/settlement-redirect"
+        <<~HTML
+          <script>
+            window.contractSettle = () => {
+              location.replace("/readiness");
+              return new Promise(() => {});
+            };
+          </script>
+        HTML
       when "/popup"
         "<title>Popup</title><h1>Popup</h1>"
       when "/frame"
@@ -159,6 +168,14 @@ class BrowserContractApp
         '<button onclick="alert(\'Browser contract alert\')">Open alert</button>'
       when "/readiness"
         READINESS
+      when "/readiness-error"
+        <<~HTML
+          <script>
+            Object.defineProperty(window, "contractReadinessPending", {
+              get() { throw new Error("Cannot find context in the application"); }
+            });
+          </script>
+        HTML
       when "/hooks"
         HOOKS
       when "/settle-request"

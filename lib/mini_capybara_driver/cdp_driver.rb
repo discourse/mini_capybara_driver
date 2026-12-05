@@ -620,11 +620,7 @@ module MiniCapybaraDriver
           evaluate_value("(async () => { #{render} await (#{@settle_script})(#{remaining_ms}); })()")
           return
         rescue StaleElement, RuntimeError => error
-          unless error.message.match?(
-                   /Inspected target navigated or closed|Not attached to an active page|Execution context was destroyed|Cannot find context/,
-                 )
-            raise
-          end
+          raise unless document_replaced?(error)
           raise if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
           sleep 0.01
         end
@@ -810,24 +806,43 @@ module MiniCapybaraDriver
     end
 
     def wait_for_loaded_document(previous_loader, require_new_loader:)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
+      wait_seconds = Capybara.default_max_wait_time
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + wait_seconds
+      settle = "await (#{@settle_script})(#{(wait_seconds * 1000).ceil});" if @settle_script
       loop do
         begin
           loader = command("Page.getFrameTree").dig("frameTree", "frame", "loaderId")
-          if (!require_new_loader || loader != previous_loader) && evaluate_value(@ready_document)
-            settled
-            if command("Page.getFrameTree").dig("frameTree", "frame", "loaderId") == loader &&
-                 evaluate_value(@loaded_document)
+          if !require_new_loader || loader != previous_loader
+            loaded =
+              evaluate_value(<<~JS)
+                (async () => {
+                  if (!(#{@ready_document})) return false;
+                  #{settle}
+                  return #{@loaded_document};
+                })()
+              JS
+            if loaded && command("Page.getFrameTree").dig("frameTree", "frame", "loaderId") == loader
               return
             end
           end
         rescue StaleElement
+        rescue RuntimeError => error
+          raise unless document_replaced?(error)
         end
-        if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-          raise "Native navigation timed out waiting for a loaded, settled document"
-        end
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
         sleep 0.01
       end
+      raise "Native navigation timed out waiting for a loaded, settled document"
+    end
+
+    def document_replaced?(error)
+      message = error.message
+      return false unless message.start_with?("Runtime.evaluate: ", "Page.getFrameTree: ")
+
+      message.match?(
+        /Inspected target navigated or closed|Not attached to an active page|Execution context was destroyed|Cannot find context/,
+      )
     end
 
     def call_script_function(object, parameters)
