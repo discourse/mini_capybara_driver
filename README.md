@@ -2,6 +2,8 @@
 
 Mini Capybara Driver lets Capybara run system tests against installed browsers. Chromium and Edge use Chrome DevTools Protocol over a pipe. Firefox uses WebDriver BiDi over a WebSocket. Safari and WebKitGTK use their platform WebDriver services.
 
+Add `gem "mini_capybara_driver"` to the test group in your Gemfile.
+
 ```ruby
 require "mini_capybara_driver"
 
@@ -44,7 +46,7 @@ MINI_CAPYBARA_BROWSER=chromium MINI_CAPYBARA_BROWSER_PATH=/usr/bin/chromium \
 
 Use `MINI_CAPYBARA_BROWSER_PATH` for Chromium, Edge, Firefox, or MiniBrowser, `MINI_CAPYBARA_DRIVER_PATH` for the classic WebDriver executable, and `MINI_CAPYBARA_ENDPOINT` for a remote endpoint. Set `MINI_CAPYBARA_HEADLESS=0` to run headed. Safari download tests require a dedicated `MINI_CAPYBARA_DOWNLOAD_DIRECTORY` writable by Safari and the test runner.
 
-The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed and headless Chromium, Edge, Firefox, and WebKitGTK on Ubuntu, plus headed Safari on macOS. The contract exercises Capybara against a Rack fixture.
+The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed and headless Chromium, Edge, Firefox, and WebKitGTK on Ubuntu, plus headed Safari on macOS. A separate Chrome Headless Shell job checks page reuse with a persistent profile. The contract exercises Capybara against a Rack fixture.
 
 | Capability | Browsers exercised |
 | --- | --- |
@@ -59,16 +61,9 @@ The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed 
 
 Video tests require FFmpeg with the `libvpx-vp9` encoder.
 
-## Local Discourse integration
+## Releases
 
-The Discourse checkout uses `tmp/mini_capybara_driver` as a Bundler path. With both repositories on the same filesystem, link the gem from the Discourse worktree before running `bundle install`.
-
-```sh
-mkdir -p tmp
-ln -s /absolute/path/to/mini_capybara_driver tmp/mini_capybara_driver
-```
-
-If Discourse runs in a container, make the linked checkout available at the same path inside the container.
+Run `bundle exec rake build` to build the gem into `pkg/`. A push to `main` publishes a new version to RubyGems after the build and browser contracts pass.
 
 ## License
 

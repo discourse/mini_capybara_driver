@@ -10,6 +10,17 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - run: bundle exec rake build
+
   browser:
     name: ${{ matrix.browser }} ${{ matrix.mode }}
     runs-on: ${{ matrix.os }}
@@ -24,10 +35,14 @@ jobs:
           - browser: safari
             mode: headed
             os: macos-15
+          - browser: chromium
+            mode: headless-shell
+            os: ubuntu-24.04
 
     env:
       MINI_CAPYBARA_BROWSER: ${{ matrix.browser }}
-      MINI_CAPYBARA_HEADLESS: ${{ matrix.mode == 'headless' && '1' || '0' }}
+      MINI_CAPYBARA_HEADLESS: ${{ matrix.mode == 'headed' && '0' || '1' }}
+      MINI_CAPYBARA_PERSISTENT_PROFILE: ${{ matrix.mode == 'headless-shell' && '1' || '0' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -62,11 +77,23 @@ jobs:
         if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
 
+      - name: Install Chrome Headless Shell
+        if: matrix.mode == 'headless-shell'
+        run: |
+          curl --fail --silent --show-error --retry 3 +            https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip +            -o "$RUNNER_TEMP/chrome-headless-shell.zip"
+          unzip -q "$RUNNER_TEMP/chrome-headless-shell.zip" -d "$RUNNER_TEMP"
+
       - name: Run browser contract
         shell: bash
         run: |
           case "$MINI_CAPYBARA_BROWSER" in
-            chromium) export MINI_CAPYBARA_BROWSER_PATH="$(command -v chromium)" ;;
+            chromium)
+              if [[ "$MINI_CAPYBARA_PERSISTENT_PROFILE" == 1 ]]; then
+                export MINI_CAPYBARA_BROWSER_PATH="$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell"
+              else
+                export MINI_CAPYBARA_BROWSER_PATH="$(command -v chromium)"
+              fi
+              ;;
             edge) export MINI_CAPYBARA_BROWSER_PATH="$(command -v microsoft-edge)" ;;
             firefox) export MINI_CAPYBARA_BROWSER_PATH="$(command -v firefox)" ;;
             webkit)
@@ -79,6 +106,9 @@ jobs:
               mkdir -p "$MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
               ;;
           esac
+          if [[ "$MINI_CAPYBARA_BROWSER" != safari ]]; then
+            test -x "$MINI_CAPYBARA_BROWSER_PATH"
+          fi
 
           command=(bundle exec ruby -Ilib test/browser_test.rb --seed 44156 --verbose)
           if [[ "$RUNNER_OS" == Linux && "$MINI_CAPYBARA_HEADLESS" == 0 ]]; then
@@ -86,3 +116,18 @@ jobs:
           else
             "${command[@]}"
           fi
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Release gem
+        uses: discourse/publish-rubygems-action@v3
+        env:
+          RUBYGEMS_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+          GIT_EMAIL: team@discourse.org
+          GIT_NAME: discoursebot

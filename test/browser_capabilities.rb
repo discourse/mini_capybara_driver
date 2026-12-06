@@ -52,6 +52,92 @@ module BrowserCapabilities
     end
   end
 
+  def test_matches_text_in_an_ancestor_selector_and_reports_locator_visibility
+    page.execute_script(<<~JS)
+      document.body.innerHTML = `
+        <main>
+          <section><span>Release notes</span><button>Read</button></section>
+          <section><span>Other</span><button hidden>Hide</button></section>
+        </main>
+      `;
+    JS
+
+    assert_equal "Read", page.find("section:has-text('release notes') > button").text
+    with_browser do |browser|
+      sections = browser.locator("main")
+      assert sections.locator("section", hasText: "Release notes").locator("button").visible?
+      assert sections.locator("section", hasText: "Other").locator("button").hidden?
+      assert sections.locator("section", hasText: "Missing").hidden?
+    end
+  end
+
+  def test_hovers_at_the_same_coordinates_after_navigation
+    2.times do |navigation|
+      page.visit("/?hover=#{navigation}")
+      page.execute_script(<<~JS)
+        document.body.innerHTML = '<button style="position:fixed;left:100px;top:100px">Hover target</button>';
+        const button = document.querySelector("button");
+        button.addEventListener("pointerover", (event) => {
+          button.dataset.trustedHover = event.isTrusted;
+        });
+      JS
+
+      page.find_button("Hover target").hover
+
+      assert_css "button[data-trusted-hover='true']"
+    end
+  end
+
+  def test_evaluates_signed_zero_inside_an_array
+    assert_equal [0, 0, -2], page.evaluate_script("[-0, 0, -2]")
+  end
+
+  def test_reset_clears_indexed_db_cache_and_navigation_state
+    only_on(*CDP_BROWSERS)
+    initial_history = page.evaluate_script("history.length")
+    page.visit("/popup")
+    assert_operator page.evaluate_script("history.length"), :>, initial_history
+    assert_equal true, page.evaluate_async_script(<<~JS)
+      const done = arguments[0];
+      window.name = "contract";
+      const database = new Promise((resolve, reject) => {
+        const request = indexedDB.open("contract");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      Promise.all([caches.open("contract"), database]).then(([, db]) => {
+        window.contractDatabase = db;
+        done(true);
+      }, (error) => done(String(error)));
+    JS
+
+    page.reset!
+    page.visit("/")
+
+    assert_equal [initial_history, ""], page.evaluate_script("[history.length, window.name]")
+    assert_equal [false, false], page.evaluate_async_script(<<~JS)
+      const done = arguments[0];
+      Promise.all([
+        caches.has("contract"),
+        indexedDB.databases().then((databases) => databases.some(({name}) => name === "contract"))
+      ]).then(done, (error) => done(String(error)));
+    JS
+  end
+
+  def test_fills_the_original_input_when_a_listener_changes_focus
+    page.execute_script(<<~JS)
+      document.body.innerHTML = '<input id="source"><input id="sink">';
+      document.querySelector("#source").addEventListener("input", () => {
+        document.querySelector("#sink").focus();
+      }, { once: true });
+    JS
+
+    page.fill_in("source", with: "This is a test message!")
+
+    assert_includes page.find_field("source").value, "!"
+    assert_field "sink", with: ""
+  end
+
   def test_reports_console_messages_and_uncaught_errors
     messages = Queue.new
     errors = Queue.new

@@ -49,6 +49,7 @@ class BrowserTest < Minitest::Test
       **options.compact,
       reuse_page: true,
       block_service_workers: true,
+      persistent_profile: ENV["MINI_CAPYBARA_PERSISTENT_PROFILE"] == "1",
     )
   end
 
@@ -88,10 +89,12 @@ class BrowserTest < Minitest::Test
     page.click_link("Compose")
     assert_current_path "/compose"
 
-    page.find_field("Message").send_keys("two + two", %i[shift left], "3")
+    message = page.find_field("Message")
+    message.send_keys("two + two", %i[shift left], "3")
+    message.send_keys(:home, :shift, "a")
     page.click_button("Send")
 
-    assert_css "#receipt", exact_text: "two + tw3 | key=true | click=true"
+    assert_css "#receipt", exact_text: "Atwo + tw3 | key=true | click=true"
   end
 
   def test_visits_a_fragment_and_refreshes_the_document
@@ -144,11 +147,12 @@ class BrowserTest < Minitest::Test
       File.write(path, "Meeting notes")
 
       page.attach_file("Attachment", path)
-      page.click_button("Upload")
-
-      assert_current_path "/upload"
-      assert_text "notes.txt: Meeting notes"
     end
+
+    page.click_button("Upload")
+
+    assert_current_path "/upload"
+    assert_text "notes.txt: Meeting notes"
   end
 
   def test_opens_a_tab_and_switches_back
