@@ -1,7 +1,7 @@
 PATH
   remote: ..
   specs:
-    mini_capybara_driver (0.1.1)
+    mini_capybara_driver (0.1.2)
       base64 (>= 0.2)
       capybara (~> 3.40)
       mini_mime (~> 1.0)

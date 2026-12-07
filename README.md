@@ -4,6 +4,10 @@ Mini Capybara Driver runs Capybara system tests in Chromium, Edge, Firefox, Safa
 
 Add `gem "mini_capybara_driver"` to the test group in your Gemfile and run `bundle install`.
 
+## Why it’s fast
+
+Mini sends commands directly from Ruby over each browser’s automation protocol. Its Chromium driver sends the mouse events for a click in one write and reuses the page when it can verify a clean reset. That saves browser round trips and page setup between tests.
+
 ## Browser setup
 
 ```sh
@@ -54,31 +58,8 @@ Set `headless: false` for a visible window. Safari always runs with a visible wi
 
 ![Wall time, CPU time, and peak process tree RSS by Capybara driver](benchmark/results.png)
 
-Mini Capybara Driver led wall and CPU time. Its peak memory was 966.1 MiB, 1.4% above Cuprite’s 952.5 MiB.
-
-The charts show medians of four serial samples per driver. The original comparison at `c5c2558` rotated the driver order each round. The chart combines the other drivers from that run with four Mini Capybara Driver samples at commit `98e3bfe`. The benchmark ran in a Colima ARM64 Linux container on an M4 Max Mac Studio using Ruby 4.0.10. All drivers used the same headless Chrome for Testing 156.0.8078.4 binary and a 1400 × 1400 viewport at device pixel ratio 1. The other drivers are pinned in [the benchmark Gemfile](benchmark/Gemfile).
-
-Each sample starts a fresh worker and browser, verifies 50 local form submissions, then filters and edits issues 50 times in a small app that uses asynchronous requests. The benchmark resets the Capybara session after each example and verifies that Mini Capybara Driver reuses the page on each reset.
-
-Startup runs from the worker's first statement to its readiness check. Total wall time includes browser shutdown. CPU time is user plus system time. Peak tree RSS is the largest observed sum of resident memory across the timed process tree, including the browser, sampled roughly every 100 ms. Shared memory can count toward the RSS of multiple processes.
-
-Run from a repository checkout on macOS or Linux with Node.js, npm, and `/usr/bin/time` available.
-
-```sh
-BUNDLE_GEMFILE=benchmark/Gemfile bundle install
-BUNDLE_GEMFILE=benchmark/Gemfile bundle exec ruby benchmark/run.rb | tee results.log
-```
-
-On Debian or Ubuntu, `/usr/bin/time` comes from the `time` package. Use `BUNDLE_GEMFILE=benchmark/Gemfile bundle exec mini_capybara_driver install-deps chromium` after `bundle install` if Chromium needs system libraries. Pass the number of examples per workflow and the number of rounds as optional arguments, for example `benchmark/run.rb 100 5`.
-
-For disposable containers without Chrome sandbox support, set `CAPYBARA_BENCHMARK_NO_SANDBOX=1`.
-
-Render the charts with Python and Matplotlib.
-
-```sh
-python3 benchmark/plot.py results.log benchmark/results.png
-```
+Mini finished fastest and used the least CPU in this benchmark. Peak memory was 1.4% higher than Cuprite, which used the least. [Benchmark setup and commands](benchmark/README.md)
 
 ## License
 
-Copyright 2014 to 2026 Civilized Discourse Construction Kit, Inc. Distributed under the GNU General Public License, version 2 or any later version.
+[MIT License](LICENSE.txt)
