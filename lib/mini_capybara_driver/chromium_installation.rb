@@ -42,6 +42,10 @@ module MiniCapybaraDriver
       installed_executable || raise(Error, "Chromium #{VERSION} is unavailable. Run `#{install_command}`.")
     end
 
+    def installed?
+      !installed_executable.nil?
+    end
+
     def install
       executable = installed_executable
       return executable if executable

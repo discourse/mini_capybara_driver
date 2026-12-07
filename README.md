@@ -31,16 +31,16 @@ Pass `executable:` to use a specific Chromium, Edge, or Firefox binary. Chromium
 bundle exec mini_capybara_driver install --with-deps chromium --headless-shell
 ```
 
-Register the driver with the shell executable.
+Select the shell with `headless: :shell`.
 
 ```ruby
 require "mini_capybara_driver"
-require "mini_capybara_driver/chromium_installation"
 
-executable = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell: true).path
-MiniCapybaraDriver.register(:system_browser, browser: :chromium, executable:)
+MiniCapybaraDriver.register(:system_browser, browser: :chromium, headless: :shell)
 Capybara.default_driver = :system_browser
 ```
+
+Use `headless: MiniCapybaraDriver.chromium_headless_mode` to prefer an installed shell and fall back to full Chrome in headless mode. `CHROMIUM_PATH` selects full Chrome, and `CHROMIUM_HEADLESS_SHELL_PATH` takes precedence when both are set.
 
 ## Supported browsers
 

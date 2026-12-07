@@ -25,6 +25,16 @@ module MiniCapybaraDriver
   }.freeze
   private_constant :DRIVERS
 
+  def self.chromium_headless_mode
+    return :shell unless ENV["CHROMIUM_HEADLESS_SHELL_PATH"].to_s.empty?
+    return true unless ENV["CHROMIUM_PATH"].to_s.empty?
+
+    require_relative "mini_capybara_driver/chromium_installation"
+    ChromiumInstallation.new(headless_shell: true).installed? ? :shell : true
+  rescue ChromiumInstallation::Error
+    true
+  end
+
   def self.register(name, browser:, **options, &configure)
     driver = DRIVERS.fetch(browser) do
       raise ArgumentError, "Unsupported browser #{browser.inspect}. Choose #{DRIVERS.keys.join(", ")}."
@@ -42,11 +52,18 @@ module MiniCapybaraDriver
     configuration = defaults.merge(options)
     Capybara.register_driver(name) do |app|
       browser_options = configure ? configuration.merge(configure.call) : configuration
+      headless_shell = browser_options[:headless] == :shell
+      if headless_shell
+        raise ArgumentError, "headless: :shell requires browser: :chromium" unless browser == :chromium
+
+        browser_options = browser_options.merge(headless: true)
+      end
       unless browser_options.key?(:executable)
         case browser
         when :chromium
           require_relative "mini_capybara_driver/chromium_installation"
-          browser_options = browser_options.merge(executable: ChromiumInstallation.new.path)
+          executable = ChromiumInstallation.new(headless_shell:).path
+          browser_options = browser_options.merge(executable:)
         when :edge
           require_relative "mini_capybara_driver/edge_installation"
           browser_options = browser_options.merge(executable: EdgeInstallation.executable)

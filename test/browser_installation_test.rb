@@ -50,6 +50,51 @@ class BrowserInstallationTest < Minitest::Test
     end
   end
 
+  def test_headless_mode_prefers_an_installed_shell_and_honors_overrides
+    Dir.mktmpdir do |directory|
+      script = "print MiniCapybaraDriver.chromium_headless_mode.inspect"
+      output, error, status = run_ruby("-rmini_capybara_driver", "-e", script, directory:)
+      assert status.success?, error
+      assert_equal "true", output
+
+      path, error, status = cli("cache-directory", directory:, shell: true)
+      assert status.success?, error
+      shell = File.join(path.strip, "chrome-headless-shell")
+      write_executable(shell)
+      output, error, status = run_ruby("-rmini_capybara_driver", "-e", script, directory:)
+      assert status.success?, error
+      assert_equal ":shell", output
+
+      chrome = File.join(directory, "custom chrome")
+      write_executable(chrome)
+      output, error, status = run_ruby("-rmini_capybara_driver", "-e", script, directory:, override: chrome)
+      assert status.success?, error
+      assert_equal "true", output
+
+      output, error, status = run_ruby(
+        "-rmini_capybara_driver", "-e", script, directory:, override: chrome,
+        environment: { "CHROMIUM_HEADLESS_SHELL_PATH" => shell },
+      )
+      assert status.success?, error
+      assert_equal ":shell", output
+    end
+  end
+
+  def test_explicit_headless_shell_requires_the_shell_binary
+    Dir.mktmpdir do |directory|
+      chrome = File.join(directory, "chrome")
+      write_executable(chrome)
+      script = <<~RUBY
+        MiniCapybaraDriver.register(:system_browser, browser: :chromium, headless: :shell)
+        Capybara.drivers.fetch(:system_browser).call(nil)
+      RUBY
+
+      _, error, status = run_ruby("-rmini_capybara_driver", "-e", script, directory:, override: chrome)
+      refute status.success?
+      assert_includes error, "mini_capybara_driver install chromium --headless-shell"
+    end
+  end
+
   def test_install_with_deps_uses_the_same_dependency_setup_as_install_deps
     skip "Browser package setup uses apt on Debian and Ubuntu" unless
       RbConfig::CONFIG.fetch("host_os").include?("linux") &&
@@ -104,6 +149,14 @@ class BrowserInstallationTest < Minitest::Test
   def cli(command, directory:, shell: false, image_cache: nil, override: nil, environment: {}, flags: [],
           browser: "chromium")
     root = File.expand_path("..", __dir__)
+    run_ruby(
+      File.join(root, "exe", "mini_capybara_driver"), command, *flags, browser,
+      *(["--headless-shell"] if shell), directory:, image_cache:, override:, environment:,
+    )
+  end
+
+  def run_ruby(*arguments, directory:, image_cache: nil, override: nil, environment: {})
+    root = File.expand_path("..", __dir__)
     Open3.capture3(
       {
         "XDG_CACHE_HOME" => File.join(directory, "cache-home"),
@@ -115,8 +168,7 @@ class BrowserInstallationTest < Minitest::Test
       },
       RbConfig.ruby,
       "-I", File.join(root, "lib"),
-      File.join(root, "exe", "mini_capybara_driver"),
-      command, *flags, browser, *(["--headless-shell"] if shell),
+      *arguments,
     )
   end
 

@@ -25,14 +25,11 @@ class BrowserTest < Minitest::Test
   abort "Headless Shell requires Chromium" if MODE == "headless-shell" && BROWSER != :chromium
 
   executable = ENV["MINI_CAPYBARA_BROWSER_PATH"]
-  if MODE == "headless-shell" && !executable
-    require "mini_capybara_driver/chromium_installation"
-    executable = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell: true).path
-  end
+  headless = MODE == "headless-shell" ? :shell : MODE != "headed"
 
   options = {
     browser: BROWSER,
-    headless: MODE != "headed",
+    headless:,
     driver_path: ENV["MINI_CAPYBARA_DRIVER_PATH"],
     endpoint: ENV["MINI_CAPYBARA_ENDPOINT"],
     download_directory: DOWNLOAD_DIRECTORY,
