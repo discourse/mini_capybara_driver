@@ -115,7 +115,7 @@ module MiniCapybaraDriver
     end
 
     def configure_downloads(context_id)
-      command(
+      @client.command(
         "Browser.setDownloadBehavior",
         {
           behavior: "allowAndName",
@@ -123,7 +123,6 @@ module MiniCapybaraDriver
           eventsEnabled: true,
           browserContextId: context_id,
         }.compact,
-        browser: true,
       )
     end
 

@@ -29,6 +29,12 @@ module MiniCapybaraDriver
     end
 
     def virtual_display
+      start_virtual_display
+    rescue BrowserTimeout
+      start_virtual_display
+    end
+
+    def start_virtual_display
       reader, writer = IO.pipe
       @display_pid =
         Process.spawn(
@@ -46,7 +52,10 @@ module MiniCapybaraDriver
           :err => File::NULL,
         )
       writer.close
-      display = reader.gets&.chomp if IO.select([reader], nil, nil, 5)
+      unless IO.select([reader], nil, nil, 10)
+        raise BrowserTimeout, "Xvfb timed out starting a WebKitGTK display"
+      end
+      display = reader.gets&.chomp
       unless display&.match?(/\A\d+\z/)
         raise BrowserError, "Xvfb did not start a WebKitGTK display"
       end

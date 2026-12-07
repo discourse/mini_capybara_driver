@@ -10,6 +10,8 @@ module MiniCapybaraDriver
 
     def browser_name = "Safari"
     def browser_capabilities = { browserName: "safari" }
+    def native_file_selection? = false
+
     def build_connection
       WebDriverConnection.new(@endpoint, executable_path: @driver_path || "/usr/bin/safaridriver")
     end

@@ -38,7 +38,7 @@ class BrowserContractApp
       let trustedShortcut = false;
 
       field.addEventListener("keydown", (event) => {
-        if (event.key === "ArrowLeft" && event.shiftKey && event.isTrusted) {
+        if (event.code === "ArrowLeft" && event.shiftKey && event.isTrusted) {
           trustedShortcut = true;
         }
       });

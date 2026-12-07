@@ -265,13 +265,19 @@ class BrowserTest < Minitest::Test
     second_origin = URI(session.current_url)
     second_origin.host = second_origin.host == "localhost" ? "127.0.0.1" : "localhost"
     session.visit(second_origin.to_s)
-    session.execute_script('sessionStorage.setItem("example", "other origin")')
+    session.execute_script(<<~JS)
+      sessionStorage.setItem("example", "other origin");
+      localStorage.setItem("example", "other origin");
+      document.cookie = "example=other-origin; path=/";
+    JS
     session.visit("/")
 
     refute session.driver.with_page_reuse(reset_url:) { session.reset! }
     assert window.closed?
     session.visit(second_origin.to_s)
-    assert_nil session.evaluate_script('sessionStorage.getItem("example")')
+    assert_equal [nil, nil, ""], session.evaluate_script(
+      '[sessionStorage.getItem("example"), localStorage.getItem("example"), document.cookie]',
+    )
   ensure
     session&.quit
   end

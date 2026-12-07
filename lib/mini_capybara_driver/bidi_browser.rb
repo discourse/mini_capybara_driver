@@ -53,6 +53,13 @@ module MiniCapybaraDriver
     private
 
     def launch_firefox
+      spawn_firefox
+    rescue BrowserTimeout
+      close
+      spawn_firefox
+    end
+
+    def spawn_firefox
       @directory = Dir.mktmpdir("mini-capybara-firefox-")
       profile = File.join(@directory, "profile")
       FileUtils.mkdir_p(profile)

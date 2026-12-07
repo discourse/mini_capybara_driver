@@ -1,0 +1,42 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "mini_capybara_driver/chromium_installation"
+require "optparse"
+
+command = ARGV.shift
+headless_shell = with_deps = false
+parser = OptionParser.new do |options|
+  options.banner = "Usage: mini_capybara_driver (install|install-deps|path|cache-directory) chromium"
+  options.on("--headless-shell", "Use Chrome Headless Shell") { headless_shell = true }
+  options.on("--with-deps", "Install system dependencies with the browser") { with_deps = true }
+end
+if %w[-h --help].include?(command)
+  puts parser
+  exit
+end
+
+begin
+  parser.permute!(ARGV)
+  unless ARGV == ["chromium"] && %w[install install-deps path cache-directory].include?(command) &&
+           (!with_deps || command == "install") && (!headless_shell || command != "install-deps")
+    abort parser.to_s
+  end
+
+  if with_deps || command == "install-deps"
+    require "mini_capybara_driver/chromium_system_dependencies"
+    MiniCapybaraDriver::ChromiumSystemDependencies.install
+    exit if command == "install-deps"
+  end
+
+  installation = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell:)
+  case command
+  when "install" then puts installation.install
+  when "path" then puts installation.path
+  when "cache-directory"
+    abort "An executable override does not use the browser cache." unless installation.cache_directory
+    puts installation.cache_directory
+  end
+rescue OptionParser::ParseError, MiniCapybaraDriver::ChromiumInstallation::Error => error
+  abort error.message
+end

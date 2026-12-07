@@ -20,6 +20,7 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
       - run: bundle exec rake build
+      - run: bundle exec ruby -Ilib test/chromium_installation_test.rb
 
   browser:
     name: ${{ matrix.browser }} ${{ matrix.mode }}
@@ -66,7 +67,7 @@ jobs:
           fi
 
       - name: Install FFmpeg if needed
-        if: matrix.browser == 'chromium' || matrix.browser == 'edge'
+        if: (matrix.browser == 'chromium' && matrix.mode != 'headless-shell') || matrix.browser == 'edge'
         run: |
           if ! command -v ffmpeg; then
             sudo apt-get update
@@ -77,21 +78,16 @@ jobs:
         if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
 
-      - name: Install Chrome Headless Shell
-        if: matrix.mode == 'headless-shell'
-        run: |
-          curl --fail --silent --show-error --retry 3 +            https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip +            -o "$RUNNER_TEMP/chrome-headless-shell.zip"
-          unzip -q "$RUNNER_TEMP/chrome-headless-shell.zip" -d "$RUNNER_TEMP"
-
       - name: Run browser contract
         shell: bash
         run: |
           case "$MINI_CAPYBARA_BROWSER" in
             chromium)
               if [[ "$MINI_CAPYBARA_PERSISTENT_PROFILE" == 1 ]]; then
-                export MINI_CAPYBARA_BROWSER_PATH="$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell"
+                MINI_CAPYBARA_BROWSER_PATH="$(bundle exec mini_capybara_driver install --with-deps chromium --headless-shell)"
+                export MINI_CAPYBARA_BROWSER_PATH
               else
-                export MINI_CAPYBARA_BROWSER_PATH="$(command -v chromium)"
+                export MINI_CAPYBARA_BROWSER_PATH="$(command -v google-chrome)"
               fi
               ;;
             edge) export MINI_CAPYBARA_BROWSER_PATH="$(command -v microsoft-edge)" ;;
@@ -106,16 +102,28 @@ jobs:
               mkdir -p "$MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
               ;;
           esac
-          if [[ "$MINI_CAPYBARA_BROWSER" != safari ]]; then
-            test -x "$MINI_CAPYBARA_BROWSER_PATH"
+          if [[ "$MINI_CAPYBARA_BROWSER" != safari && ! -x "$MINI_CAPYBARA_BROWSER_PATH" ]]; then
+            printf '::error::%s executable is missing or cannot run: %s\n' "$MINI_CAPYBARA_BROWSER" "$MINI_CAPYBARA_BROWSER_PATH"
+            exit 1
           fi
 
           command=(bundle exec ruby -Ilib test/browser_test.rb --seed 44156 --verbose)
           if [[ "$RUNNER_OS" == Linux && "$MINI_CAPYBARA_HEADLESS" == 0 ]]; then
-            xvfb-run -a -s '-screen 0 1920x1600x24' "${command[@]}"
-          else
-            "${command[@]}"
+            command=(xvfb-run -a -s '-screen 0 1920x1600x24' "${command[@]}")
           fi
+
+          set +e
+          "${command[@]}" 2>&1 | tee "$RUNNER_TEMP/browser-contract.log"
+          status=${PIPESTATUS[0]}
+          if [[ "$status" != 0 ]]; then
+            awk '/^[[:space:]]*[0-9]+[)] (Failure|Error):/ {
+              getline
+              test = $0
+              getline
+              printf "::error::%s %s\n", test, $0
+            }' "$RUNNER_TEMP/browser-contract.log"
+          fi
+          exit "$status"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

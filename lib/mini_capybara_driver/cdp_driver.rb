@@ -71,6 +71,7 @@ module MiniCapybaraDriver
       Runtime.getHeapUsage
       Runtime.getProperties
       Runtime.releaseObject
+      Storage.clearCookies
       Storage.clearDataForOrigin
       Storage.getCookies
       Storage.setCookies
@@ -821,15 +822,24 @@ module MiniCapybaraDriver
     def reset_browser
       @reused_page = false
       if reuse_browser_page
-        clear_example_state
+        clear_reused_page_storage
         @reused_page = true
-        return
+      else
+        fresh_context = @fresh_context_on_reset || @scoped_storage_reset
+        replace_browser_page(fresh_context:)
+        replace_browser_page(fresh_context: true) unless fresh_context || clear_all_storage
       end
+
+      clear_example_state if @page
+    end
+
+    def replace_browser_page(fresh_context:)
+      return quit if fresh_context && !@context_id
 
       previous_tabs = window_handles
       @cdp_sessions.each(&:detach)
       @cdp_sessions.clear
-      if @fresh_context_on_reset
+      if fresh_context
         previous_context = @context_id
         @context_id = create_browser_context
         @owned_contexts << previous_context
@@ -844,7 +854,6 @@ module MiniCapybaraDriver
         command("Target.disposeBrowserContext", { browserContextId: context_id }, browser: true)
       end
       @owned_contexts.clear
-      clear_example_state
       @page.reuse_unsafe = false if @reuse_page
     end
 
@@ -908,11 +917,28 @@ module MiniCapybaraDriver
     def clear_example_state
       clear_uploads
       @mouse&.reset
-      unless @fresh_context_on_reset
-        command("Storage.clearDataForOrigin", { origin: "*", storageTypes: "all" })
-      end
       command("Browser.resetPermissions", { browserContextId: @context_id }.compact, browser: true)
       @permissions = {}
+    end
+
+    def clear_all_storage
+      return false if @scoped_storage_reset
+
+      command("Storage.clearDataForOrigin", { origin: "*", storageTypes: "all" })
+      true
+    rescue RuntimeError => error
+      raise unless error.message.start_with?("Storage.clearDataForOrigin: ") &&
+        error.message.include?("* is not a valid URL")
+
+      @scoped_storage_reset = true
+      false
+    end
+
+    def clear_reused_page_storage
+      return if clear_all_storage
+
+      command("Storage.clearDataForOrigin", { origin: @page_reuse_url.origin, storageTypes: "all" })
+      command("Storage.clearCookies", { browserContextId: @context_id }.compact, browser: true)
     end
 
     def dispatch_touch(type, point = nil)
@@ -1087,6 +1113,13 @@ module MiniCapybaraDriver
 
     def start
       return if @client && !@client.closed?
+
+      launch_browser
+    rescue CDPClient::CommandTimeout
+      launch_browser
+    end
+
+    def launch_browser
       quit if @client
       @profile = Dir.mktmpdir("mini-capybara-")
       launch_args = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
@@ -1095,8 +1128,12 @@ module MiniCapybaraDriver
       @client = CDPClient.new(arguments, browser_log: @browser_log, slow_motion_ms: @slow_motion_ms) do |event|
         report_event(event)
       end
-      @context_id = @persistent_profile ? nil : create_browser_context
-      create_page
+      @context_id = @persistent_profile && !@scoped_storage_reset ? nil : create_browser_context
+      if @persistent_profile && @scoped_storage_reset
+        replace_browser_page(fresh_context: false)
+      else
+        create_page
+      end
     rescue StandardError
       quit
       raise

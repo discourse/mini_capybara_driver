@@ -1,69 +1,42 @@
 # Mini Capybara Driver
 
-Mini Capybara Driver lets Capybara run system tests against installed browsers. Chromium and Edge use Chrome DevTools Protocol over a pipe. Firefox uses WebDriver BiDi over a WebSocket. Safari and WebKitGTK use their platform WebDriver services.
+Mini Capybara Driver runs Capybara system tests in Chromium, Edge, Firefox, Safari, and WebKitGTK.
 
-Add `gem "mini_capybara_driver"` to the test group in your Gemfile.
+Add `gem "mini_capybara_driver"` to the test group in your Gemfile and run `bundle install`.
+
+## Chromium setup
+
+```sh
+bundle exec mini_capybara_driver install --with-deps chromium
+```
+
+This installs the Chrome for Testing version pinned by the gem. On Debian and Ubuntu, `--with-deps` also installs the system libraries. Add `--headless-shell` to select Chrome Headless Shell. CI images can run `install-deps chromium` separately and cache the browser binaries for the workflow.
 
 ```ruby
 require "mini_capybara_driver"
+require "mini_capybara_driver/chromium_installation"
 
 MiniCapybaraDriver.register(
   :system_browser,
   browser: :chromium,
-  executable: "/usr/bin/chromium",
+  executable: MiniCapybaraDriver::ChromiumInstallation.new.path,
 )
 Capybara.default_driver = :system_browser
 ```
 
-| Browser | Mode | Browser options |
-| --- | --- | --- |
-| `:chromium`, `:edge` | Headless or headed | Pass `executable:` and optional launch `args:`. |
-| `:firefox` | Headless or headed | Pass `executable:` to override the launcher or `endpoint:` to use an existing BiDi session. |
-| `:safari` | Headed on macOS | Enable remote automation and run `safaridriver --enable`. An optional `download_directory:` enables completed download tracking. |
-| `:webkit` | Headless or headed on Linux | Install WebKitGTK with WebKitWebDriver and MiniBrowser. Headless mode starts a private Xvfb display. |
+Pass `executable:` to use a specific browser binary. The installer uses `$XDG_CACHE_HOME/mini_capybara_driver` or `~/.cache/mini_capybara_driver`. Set `MINI_CAPYBARA_BROWSER_CACHE` to override the cache or `MINI_CAPYBARA_BROWSER_IMAGE_CACHE` to locate browsers baked into a CI image.
 
-Set `headless: false` for a visible window. Safari and WebKitGTK accept an optional `driver_path:` or WebDriver HTTP `endpoint:`. Use `browser_path:` to select a WebKitGTK MiniBrowser binary.
+## Supported browsers
 
-Capybara handles polling and retries. Applications can supply a JavaScript `settle_script:` function for asynchronous work after input. Applications can also supply a `document_ready_script:` expression to check before completing navigation.
-
-Use `preload_script:` with Chromium or Edge to run JavaScript before page scripts. It applies to documents in pages opened by the driver and to frames that share the page's browser process.
-
-Chromium can retain an eligible tab between examples with `reuse_page: true`
-and `block_service_workers: true`. Wrap the example teardown reset in
-`driver.with_page_reuse(reset_url:) { session.reset! }`. Serve the reset URL
-on the application origin with status 200 and a blank HTML document containing
-`<meta name="mini-capybara-reset" content="1">`. The regular reset replaces
-the tab when the browser state requires it.
-
-## Browser tests
-
-Run `bundle install` and select an installed browser.
-
-```sh
-MINI_CAPYBARA_BROWSER=chromium MINI_CAPYBARA_BROWSER_PATH=/usr/bin/chromium \
-  bundle exec ruby -Ilib test/browser_test.rb
-```
-
-Use `MINI_CAPYBARA_BROWSER_PATH` for Chromium, Edge, Firefox, or MiniBrowser, `MINI_CAPYBARA_DRIVER_PATH` for the classic WebDriver executable, and `MINI_CAPYBARA_ENDPOINT` for a remote endpoint. Set `MINI_CAPYBARA_HEADLESS=0` to run headed. Safari download tests require a dedicated `MINI_CAPYBARA_DOWNLOAD_DIRECTORY` writable by Safari and the test runner.
-
-The [GitHub Actions matrix](.github/workflows/browser-contract.yml) runs headed and headless Chromium, Edge, Firefox, and WebKitGTK on Ubuntu, plus headed Safari on macOS. A separate Chrome Headless Shell job checks page reuse with a persistent profile. The contract exercises Capybara against a Rack fixture.
-
-| Capability | Browsers exercised |
+| Browser | Setup |
 | --- | --- |
-| Navigation, forms, frames, input, dialogs, console diagnostics, cookies, reset, uploads, screenshots, and application settlement | All five |
-| Application document readiness | All five |
-| Concurrent sessions | Chromium, Edge, Firefox, local WebKitGTK |
-| Completed downloads | Chromium, Edge, Firefox, Safari with a download directory |
-| Request interception and events, offline mode, response status, document preload and its diagnostics, clock, timezone, and mobile touch | Chromium, Edge, Firefox |
-| Color scheme emulation | Chromium, Edge, Firefox 159 or newer |
-| Text, HTML, and PNG clipboard | Chromium, Edge, local headless Firefox. PNG requires Firefox 158 or newer. |
-| Browser permissions, native HTML drag, virtual WebAuthn, tracing, and video | Chromium, Edge |
+| `:chromium` | Use the installer or pass an executable. |
+| `:edge` | Pass the Microsoft Edge executable. |
+| `:firefox` | Use the installed Firefox or pass an executable. |
+| `:safari` | On macOS, enable remote automation with `safaridriver --enable`. Runs with a visible window. |
+| `:webkit` | On Linux, install WebKitWebDriver and MiniBrowser. Install Xvfb for headless runs. |
 
-Video tests require FFmpeg with the `libvpx-vp9` encoder.
-
-## Releases
-
-Run `bundle exec rake build` to build the gem into `pkg/`. A push to `main` publishes a new version to RubyGems after the build and browser contracts pass.
+Set `headless: false` for a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
 
 ## License
 

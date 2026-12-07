@@ -10,6 +10,9 @@ module MiniCapybaraDriver
     class ConnectionClosed < IOError
     end
 
+    class CommandTimeout < ::Timeout::Error
+    end
+
     SELECTORS =
       begin
         source = File.read(File.join(__dir__, "browser-selectors.js"))
@@ -181,7 +184,7 @@ module MiniCapybaraDriver
       request[:sessionId] = session if session
       write_request(request)
       response = response_queue.pop(timeout: 30)
-      raise Timeout::Error, "CDP command timed out: #{method}" unless response
+      raise CommandTimeout, "CDP command timed out: #{method}" unless response
       raise response if response.is_a?(Exception)
       raise "#{method}: #{response.fetch("error").to_json}" if response["error"]
       response.fetch("result")
