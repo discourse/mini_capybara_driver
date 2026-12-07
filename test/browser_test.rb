@@ -13,16 +13,26 @@ class BrowserTest < Minitest::Test
   Capybara.server = :puma, { Silent: true }
   Capybara.default_max_wait_time = 5
 
-  BROWSER = ENV.fetch("MINI_CAPYBARA_BROWSER", "chromium").to_sym
+  arguments = ARGV.shift(ARGV.take_while { |argument| !argument.start_with?("-") }.length)
+  browser, mode = arguments
+  BROWSER = (browser || "chromium").to_sym
+  MODE = mode || (BROWSER == :safari ? "headed" : "headless")
   DOWNLOAD_DIRECTORY = ENV["MINI_CAPYBARA_DOWNLOAD_DIRECTORY"]
-  private_constant :BROWSER, :DOWNLOAD_DIRECTORY
+  private_constant :BROWSER, :MODE, :DOWNLOAD_DIRECTORY
+  unless arguments.length <= 2 && %w[headed headless headless-shell].include?(MODE)
+    abort "Usage: ruby test/browser_test.rb [browser [headed|headless|headless-shell]] [Minitest options]"
+  end
+  abort "Headless Shell requires Chromium" if MODE == "headless-shell" && BROWSER != :chromium
 
-  headless = ENV.fetch("MINI_CAPYBARA_HEADLESS", BROWSER == :safari ? "0" : "1")
-  abort "MINI_CAPYBARA_HEADLESS must be 0 or 1" unless %w[0 1].include?(headless)
+  executable = ENV["MINI_CAPYBARA_BROWSER_PATH"]
+  if MODE == "headless-shell" && !executable
+    require "mini_capybara_driver/chromium_installation"
+    executable = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell: true).path
+  end
 
   options = {
     browser: BROWSER,
-    headless: headless == "1",
+    headless: MODE != "headed",
     driver_path: ENV["MINI_CAPYBARA_DRIVER_PATH"],
     endpoint: ENV["MINI_CAPYBARA_ENDPOINT"],
     download_directory: DOWNLOAD_DIRECTORY,
@@ -30,7 +40,7 @@ class BrowserTest < Minitest::Test
     document_ready_script: "!window.contractReadinessPending",
   }
   binary_option = BROWSER == :webkit ? :browser_path : :executable
-  options[binary_option] = ENV["MINI_CAPYBARA_BROWSER_PATH"]
+  options[binary_option] = executable
   MiniCapybaraDriver.register(:browser_contract, **options.compact)
   if %i[chromium edge firefox].include?(BROWSER)
     MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, mobile: true)
@@ -49,7 +59,7 @@ class BrowserTest < Minitest::Test
       **options.compact,
       reuse_page: true,
       block_service_workers: true,
-      persistent_profile: ENV["MINI_CAPYBARA_PERSISTENT_PROFILE"] == "1",
+      persistent_profile: MODE == "headless-shell",
     )
   end
 

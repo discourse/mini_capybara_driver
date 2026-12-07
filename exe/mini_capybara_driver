@@ -2,12 +2,18 @@
 # frozen_string_literal: true
 
 require "mini_capybara_driver/chromium_installation"
+require "mini_capybara_driver/edge_installation"
+require "mini_capybara_driver/firefox_installation"
 require "optparse"
 
 command = ARGV.shift
 headless_shell = with_deps = false
 parser = OptionParser.new do |options|
-  options.banner = "Usage: mini_capybara_driver (install|install-deps|path|cache-directory) chromium"
+  options.banner = <<~USAGE
+    Usage: mini_capybara_driver install [--with-deps] (chromium|edge|firefox|safari|webkit)
+           mini_capybara_driver install-deps (chromium|edge|firefox|webkit)
+           mini_capybara_driver (path|cache-directory) chromium
+  USAGE
   options.on("--headless-shell", "Use Chrome Headless Shell") { headless_shell = true }
   options.on("--with-deps", "Install system dependencies with the browser") { with_deps = true }
 end
@@ -18,25 +24,51 @@ end
 
 begin
   parser.permute!(ARGV)
-  unless ARGV == ["chromium"] && %w[install install-deps path cache-directory].include?(command) &&
-           (!with_deps || command == "install") && (!headless_shell || command != "install-deps")
+  browser = ARGV.first
+  supported =
+    case command
+    when "install" then %w[chromium edge firefox safari webkit]
+    when "install-deps" then %w[chromium edge firefox webkit]
+    when "path", "cache-directory" then %w[chromium]
+    else []
+    end
+  unless ARGV.one? && supported.include?(browser) && (!with_deps || command == "install") &&
+           (!headless_shell || (browser == "chromium" && command != "install-deps"))
     abort parser.to_s
   end
 
-  if with_deps || command == "install-deps"
-    require "mini_capybara_driver/chromium_system_dependencies"
-    MiniCapybaraDriver::ChromiumSystemDependencies.install
-    exit if command == "install-deps"
+  if command == "install-deps"
+    MiniCapybaraDriver::SystemDependencies.install(browser.to_sym)
+    exit
   end
 
-  installation = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell:)
-  case command
-  when "install" then puts installation.install
-  when "path" then puts installation.path
-  when "cache-directory"
-    abort "An executable override does not use the browser cache." unless installation.cache_directory
-    puts installation.cache_directory
+  case browser
+  when "chromium"
+    MiniCapybaraDriver::SystemDependencies.install(:chromium) if with_deps
+    installation = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell:)
+    case command
+    when "install" then puts installation.install
+    when "path" then puts installation.path
+    when "cache-directory"
+      abort "An executable override does not use the browser cache." unless installation.cache_directory
+      puts installation.cache_directory
+    end
+  when "firefox"
+    MiniCapybaraDriver::SystemDependencies.install(:firefox) if with_deps
+    puts MiniCapybaraDriver::FirefoxInstallation.new.install
+  when "edge"
+    puts MiniCapybaraDriver::EdgeInstallation.install(with_deps:)
+  when "safari"
+    abort "Safari setup requires macOS with Safari installed." unless File.executable?("/usr/bin/safaridriver")
+
+    sudo = Process.uid.zero? ? [] : ["sudo"]
+    system(*sudo, "/usr/bin/safaridriver", "--enable", out: $stderr, exception: true)
+  when "webkit"
+    MiniCapybaraDriver::SystemDependencies.install(:webkit)
   end
-rescue OptionParser::ParseError, MiniCapybaraDriver::ChromiumInstallation::Error => error
+rescue OptionParser::ParseError, MiniCapybaraDriver::ChromiumInstallation::Error,
+       MiniCapybaraDriver::FirefoxInstallation::Error, MiniCapybaraDriver::EdgeInstallation::Error,
+       MiniCapybaraDriver::SystemDependencies::Error, MiniCapybaraDriver::BrowserDownload::Error,
+       RuntimeError, SystemCallError => error
   abort error.message
 end

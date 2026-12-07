@@ -6,7 +6,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 
-class ChromiumInstallationTest < Minitest::Test
+class BrowserInstallationTest < Minitest::Test
   def test_path_explains_how_to_install_a_missing_browser
     Dir.mktmpdir do |directory|
       output, error, status = cli("path", directory:)
@@ -51,7 +51,7 @@ class ChromiumInstallationTest < Minitest::Test
   end
 
   def test_install_with_deps_uses_the_same_dependency_setup_as_install_deps
-    skip "Chromium package setup uses apt on Debian and Ubuntu" unless
+    skip "Browser package setup uses apt on Debian and Ubuntu" unless
       RbConfig::CONFIG.fetch("host_os").include?("linux") &&
         File.read("/etc/os-release").match?(/^ID="?(?:debian|ubuntu)"?$/)
 
@@ -79,9 +79,30 @@ class ChromiumInstallationTest < Minitest::Test
     end
   end
 
+  def test_install_webkit_provisions_the_browser_driver_and_virtual_display
+    skip "WebKitGTK package setup uses apt on Debian and Ubuntu" unless
+      RbConfig::CONFIG.fetch("host_os").include?("linux") &&
+        File.read("/etc/os-release").match?(/^ID="?(?:debian|ubuntu)"?$/)
+
+    Dir.mktmpdir do |directory|
+      write_executable(File.join(directory, "sudo"), 'exec "$@"')
+      write_executable(File.join(directory, "apt-get"), 'printf "%s\n" "$*" >> "$APT_LOG"')
+      dependency_log = File.join(directory, "apt.log")
+      environment = { "PATH" => "#{directory}:#{ENV.fetch("PATH")}", "APT_LOG" => dependency_log }
+
+      output, error, status = cli("install", directory:, environment:, browser: "webkit")
+
+      assert status.success?, error
+      assert_empty output
+      assert_equal "update\ninstall -y --no-install-recommends webkit2gtk-driver xvfb xauth\n",
+                   File.read(dependency_log)
+    end
+  end
+
   private
 
-  def cli(command, directory:, shell: false, image_cache: nil, override: nil, environment: {}, flags: [])
+  def cli(command, directory:, shell: false, image_cache: nil, override: nil, environment: {}, flags: [],
+          browser: "chromium")
     root = File.expand_path("..", __dir__)
     Open3.capture3(
       {
@@ -95,7 +116,7 @@ class ChromiumInstallationTest < Minitest::Test
       RbConfig.ruby,
       "-I", File.join(root, "lib"),
       File.join(root, "exe", "mini_capybara_driver"),
-      command, *flags, "chromium", *(["--headless-shell"] if shell),
+      command, *flags, browser, *(["--headless-shell"] if shell),
     )
   end
 

@@ -4,39 +4,34 @@ Mini Capybara Driver runs Capybara system tests in Chromium, Edge, Firefox, Safa
 
 Add `gem "mini_capybara_driver"` to the test group in your Gemfile and run `bundle install`.
 
-## Chromium setup
+## Browser setup
 
 ```sh
-bundle exec mini_capybara_driver install --with-deps chromium
+bundle exec mini_capybara_driver install --with-deps firefox
 ```
 
-This installs the Chrome for Testing version pinned by the gem. On Debian and Ubuntu, `--with-deps` also installs the system libraries. Add `--headless-shell` to select Chrome Headless Shell. CI images can run `install-deps chromium` separately and cache the browser binaries for the workflow.
+Use the same command with any browser in the table below. On Debian and Ubuntu, `--with-deps` installs the system libraries. Chromium also accepts `--headless-shell`.
 
 ```ruby
 require "mini_capybara_driver"
-require "mini_capybara_driver/chromium_installation"
 
-MiniCapybaraDriver.register(
-  :system_browser,
-  browser: :chromium,
-  executable: MiniCapybaraDriver::ChromiumInstallation.new.path,
-)
+MiniCapybaraDriver.register(:system_browser, browser: :firefox)
 Capybara.default_driver = :system_browser
 ```
 
-Pass `executable:` to use a specific browser binary. The installer uses `$XDG_CACHE_HOME/mini_capybara_driver` or `~/.cache/mini_capybara_driver`. Set `MINI_CAPYBARA_BROWSER_CACHE` to override the cache or `MINI_CAPYBARA_BROWSER_IMAGE_CACHE` to locate browsers baked into a CI image.
+Pass `executable:` to use a specific Chromium, Edge, or Firefox binary. Chromium and Firefox cache downloads in `$XDG_CACHE_HOME/mini_capybara_driver` or `~/.cache/mini_capybara_driver`. Set `MINI_CAPYBARA_BROWSER_CACHE` to override that location.
 
 ## Supported browsers
 
-| Browser | Setup |
+| Browser | Installer platforms |
 | --- | --- |
-| `:chromium` | Use the installer or pass an executable. |
-| `:edge` | Pass the Microsoft Edge executable. |
-| `:firefox` | Use the installed Firefox or pass an executable. |
-| `:safari` | On macOS, enable remote automation with `safaridriver --enable`. Runs with a visible window. |
-| `:webkit` | On Linux, install WebKitWebDriver and MiniBrowser. Install Xvfb for headless runs. |
+| `:chromium` | macOS and Linux x64 or ARM64 |
+| `:edge` | macOS and Debian or Ubuntu x64 |
+| `:firefox` | macOS and Linux x64 or ARM64 |
+| `:safari` | macOS. Setup enables WebDriver for the Safari supplied by macOS. |
+| `:webkit` | Debian or Ubuntu. Setup installs WebKitGTK, MiniBrowser, and Xvfb. |
 
-Set `headless: false` for a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
+Set `headless: false` for a visible window. Safari always runs with a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
 
 ## License
 

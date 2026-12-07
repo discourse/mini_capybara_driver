@@ -42,6 +42,22 @@ module MiniCapybaraDriver
     configuration = defaults.merge(options)
     Capybara.register_driver(name) do |app|
       browser_options = configure ? configuration.merge(configure.call) : configuration
+      unless browser_options.key?(:executable)
+        case browser
+        when :chromium
+          require_relative "mini_capybara_driver/chromium_installation"
+          browser_options = browser_options.merge(executable: ChromiumInstallation.new.path)
+        when :edge
+          require_relative "mini_capybara_driver/edge_installation"
+          browser_options = browser_options.merge(executable: EdgeInstallation.executable)
+        when :firefox
+          unless browser_options[:endpoint]
+            require_relative "mini_capybara_driver/firefox_installation"
+            executable = FirefoxInstallation.new.installed_path
+            browser_options = browser_options.merge(executable:) if executable
+          end
+        end
+      end
       driver.new(app, **browser_options)
     end
   end

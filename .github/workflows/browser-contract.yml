@@ -20,10 +20,10 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
       - run: bundle exec rake build
-      - run: bundle exec ruby -Ilib test/chromium_installation_test.rb
+      - run: bundle exec ruby -Ilib test/browser_installation_test.rb
 
   browser:
-    name: ${{ matrix.browser }} ${{ matrix.mode }}
+    name: ${{ matrix.browser }} ${{ matrix.mode }}${{ matrix.os == 'macos-15' && matrix.browser != 'safari' && ' (macOS)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -39,11 +39,15 @@ jobs:
           - browser: chromium
             mode: headless-shell
             os: ubuntu-24.04
-
-    env:
-      MINI_CAPYBARA_BROWSER: ${{ matrix.browser }}
-      MINI_CAPYBARA_HEADLESS: ${{ matrix.mode == 'headed' && '0' || '1' }}
-      MINI_CAPYBARA_PERSISTENT_PROFILE: ${{ matrix.mode == 'headless-shell' && '1' || '0' }}
+          - browser: chromium
+            mode: headless
+            os: macos-15
+          - browser: firefox
+            mode: headless
+            os: macos-15
+          - browser: edge
+            mode: headless
+            os: macos-15
 
     steps:
       - uses: actions/checkout@v6
@@ -52,63 +56,27 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
 
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
+      - name: Install browser
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y webkit2gtk-driver xvfb xauth
-
-      - name: Install virtual display tools if needed
-        if: runner.os == 'Linux' && matrix.mode == 'headed' && matrix.browser != 'webkit'
-        run: |
-          if ! command -v xvfb-run || ! command -v xauth; then
-            sudo apt-get update
-            sudo apt-get install --no-install-recommends -y xvfb xauth
+          flags=(--with-deps)
+          if [[ "${{ matrix.mode }}" == headless-shell ]]; then
+            flags+=(--headless-shell)
           fi
-
-      - name: Install FFmpeg if needed
-        if: (matrix.browser == 'chromium' && matrix.mode != 'headless-shell') || matrix.browser == 'edge'
-        run: |
-          if ! command -v ffmpeg; then
-            sudo apt-get update
-            sudo apt-get install --no-install-recommends -y ffmpeg
-          fi
-
-      - name: Enable Safari WebDriver
-        if: matrix.browser == 'safari'
-        run: sudo safaridriver --enable
+          bundle exec mini_capybara_driver install "${flags[@]}" "${{ matrix.browser }}"
 
       - name: Run browser contract
         shell: bash
         run: |
-          case "$MINI_CAPYBARA_BROWSER" in
-            chromium)
-              if [[ "$MINI_CAPYBARA_PERSISTENT_PROFILE" == 1 ]]; then
-                MINI_CAPYBARA_BROWSER_PATH="$(bundle exec mini_capybara_driver install --with-deps chromium --headless-shell)"
-                export MINI_CAPYBARA_BROWSER_PATH
-              else
-                export MINI_CAPYBARA_BROWSER_PATH="$(command -v google-chrome)"
-              fi
-              ;;
-            edge) export MINI_CAPYBARA_BROWSER_PATH="$(command -v microsoft-edge)" ;;
-            firefox) export MINI_CAPYBARA_BROWSER_PATH="$(command -v firefox)" ;;
-            webkit)
-              export MINI_CAPYBARA_DRIVER_PATH="$(command -v WebKitWebDriver)"
-              export MINI_CAPYBARA_BROWSER_PATH=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser
-              test -x "$MINI_CAPYBARA_BROWSER_PATH"
-              ;;
-            safari)
-              export MINI_CAPYBARA_DOWNLOAD_DIRECTORY="$HOME/Downloads"
-              mkdir -p "$MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
-              ;;
-          esac
-          if [[ "$MINI_CAPYBARA_BROWSER" != safari && ! -x "$MINI_CAPYBARA_BROWSER_PATH" ]]; then
-            printf '::error::%s executable is missing or cannot run: %s\n' "$MINI_CAPYBARA_BROWSER" "$MINI_CAPYBARA_BROWSER_PATH"
-            exit 1
+          browser="${{ matrix.browser }}"
+          mode="${{ matrix.mode }}"
+          if [[ "$browser" == safari ]]; then
+            export MINI_CAPYBARA_DOWNLOAD_DIRECTORY="$HOME/Downloads"
+            mkdir -p "$MINI_CAPYBARA_DOWNLOAD_DIRECTORY"
           fi
 
-          command=(bundle exec ruby -Ilib test/browser_test.rb --seed 44156 --verbose)
-          if [[ "$RUNNER_OS" == Linux && "$MINI_CAPYBARA_HEADLESS" == 0 ]]; then
+          command=(bundle exec ruby -Ilib test/browser_test.rb "$browser" "$mode" --seed 44156 --verbose)
+          if [[ "$RUNNER_OS" == Linux && "$mode" == headed ]]; then
             command=(xvfb-run -a -s '-screen 0 1920x1600x24' "${command[@]}")
           fi
 
