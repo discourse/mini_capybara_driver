@@ -10,7 +10,7 @@ Add `gem "mini_capybara_driver"` to the test group in your Gemfile and run `bund
 bundle exec mini_capybara_driver install --with-deps firefox
 ```
 
-Use the same command with any browser in the table below. On Debian and Ubuntu, `--with-deps` installs the system libraries. Chromium also accepts `--headless-shell`.
+Use the same command with any browser in the table below. On Debian and Ubuntu, `--with-deps` installs the system libraries.
 
 ```ruby
 require "mini_capybara_driver"
@@ -20,6 +20,23 @@ Capybara.default_driver = :system_browser
 ```
 
 Pass `executable:` to use a specific Chromium, Edge, or Firefox binary. Chromium and Firefox cache downloads in `$XDG_CACHE_HOME/mini_capybara_driver` or `~/.cache/mini_capybara_driver`. Set `MINI_CAPYBARA_BROWSER_CACHE` to override that location.
+
+### Chrome Headless Shell
+
+```sh
+bundle exec mini_capybara_driver install --with-deps chromium --headless-shell
+```
+
+Register the driver with the shell executable.
+
+```ruby
+require "mini_capybara_driver"
+require "mini_capybara_driver/chromium_installation"
+
+executable = MiniCapybaraDriver::ChromiumInstallation.new(headless_shell: true).path
+MiniCapybaraDriver.register(:system_browser, browser: :chromium, executable:)
+Capybara.default_driver = :system_browser
+```
 
 ## Supported browsers
 
