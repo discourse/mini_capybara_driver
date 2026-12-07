@@ -67,6 +67,10 @@ HTML
 
 app = lambda do |environment|
   request = Rack::Request.new(environment)
+  if request.path_info == "/reset-page"
+    return [200, { "content-type" => "text/html" }, ['<!doctype html><meta name="mini-capybara-reset" content="1">']]
+  end
+
   body = form
   if request.post?
     fields = request.params.values_at("name", "color", "newsletter")
@@ -78,6 +82,7 @@ end
 Capybara.server = :puma, { Silent: true }
 Capybara.default_max_wait_time = 5
 session = Capybara::Session.new(:benchmark, app)
+reset_url = "#{session.server.base_url}/reset-page" if driver == "mini_capybara_driver"
 
 begin
   Integer(iterations).times do
@@ -89,7 +94,13 @@ begin
     unless session.has_css?("#receipt", exact_text: "Ada Lovelace / Green / yes")
       raise "The form did not submit the expected values"
     end
-    session.reset!
+    if reset_url
+      unless session.driver.with_page_reuse(reset_url:) { session.reset! }
+        raise "Mini Capybara Driver did not reuse the page during reset"
+      end
+    else
+      session.reset!
+    end
   end
 ensure
   session.quit
