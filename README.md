@@ -2,11 +2,11 @@
 
 Mini Capybara Driver runs Capybara system tests in Chromium, Edge, Firefox, Safari, and WebKitGTK.
 
-Add `gem "mini_capybara_driver"` to the test group in your Gemfile and run `bundle install`.
-
 ## Why it’s fast
 
-Mini sends commands directly from Ruby over each browser’s automation protocol. Its Chromium driver sends the mouse events for a click in one write and reuses the page when it can verify a clean reset. That saves browser round trips and page setup between tests.
+- **Direct browser commands.** Ruby sends commands directly over each browser’s automation protocol.
+- **Fewer round trips.** The driver can find matching elements and check their visibility in a single request.
+- **Page reuse.** Where supported and enabled, the driver loads a dedicated empty page and clears cookies and site storage so the next test can use the same tab.
 
 ## Browser setup
 
@@ -56,9 +56,11 @@ Set `headless: false` for a visible window. Safari always runs with a visible wi
 
 ## Browser benchmark
 
+This benchmark compares Capybara drivers on Chromium only.
+
 ![Wall time, CPU time, and peak process tree RSS by Capybara driver](benchmark/results.png)
 
-Mini finished fastest and used the least CPU in this benchmark. Peak memory was 1.4% higher than Cuprite, which used the least. [Benchmark setup and commands](benchmark/README.md)
+Mini Capybara Driver finished fastest and used the least CPU. Peak memory was 1.4% higher than Cuprite, which used the least. [Benchmark setup and commands](benchmark/README.md)
 
 ## License
 
