@@ -23,6 +23,7 @@ module MiniCapybaraDriver
           }
         JS
       end
+    COMMAND_TIMEOUT_SECONDS = 30
     KEY_MODIFIER_FLAGS = { "Alt" => 1, "Control" => 2, "Meta" => 4, "Shift" => 8 }.freeze
     MOUSE_BUTTON_FLAGS = { "left" => 1, "right" => 2, "middle" => 4 }.freeze
     MAC_EDITING_COMMANDS = {
@@ -41,7 +42,7 @@ module MiniCapybaraDriver
         "ArrowRight" => "moveToRightEndOfLineAndModifySelection",
       }.freeze,
     }.freeze
-    private_constant :SELECTORS, :KEY_MODIFIER_FLAGS, :MOUSE_BUTTON_FLAGS, :MAC_EDITING_COMMANDS
+    private_constant :SELECTORS, :COMMAND_TIMEOUT_SECONDS, :KEY_MODIFIER_FLAGS, :MOUSE_BUTTON_FLAGS, :MAC_EDITING_COMMANDS
 
     def initialize(arguments, browser_log:, slow_motion_ms:, &on_event)
       @on_event = on_event
@@ -205,7 +206,16 @@ module MiniCapybaraDriver
       end
 
       write_requests(requests)
-      response_queues.each { |queue| await_response(method, queue) }
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + COMMAND_TIMEOUT_SECONDS
+      first_error = nil
+      response_queues.each_with_index do |queue, index|
+        timeout = [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0].max
+        await_response(method, queue, timeout: timeout)
+        yield index
+      rescue StandardError => error
+        first_error ||= error
+      end
+      raise first_error if first_error
     ensure
       @mutex.synchronize { requests.each { |request| @pending.delete(request.fetch(:id)) } }
     end
@@ -223,8 +233,8 @@ module MiniCapybaraDriver
       request
     end
 
-    def await_response(method, response_queue)
-      response = response_queue.pop(timeout: 30)
+    def await_response(method, response_queue, timeout: COMMAND_TIMEOUT_SECONDS)
+      response = response_queue.pop(timeout: timeout)
       raise CommandTimeout, "CDP command timed out: #{method}" unless response
       raise response if response.is_a?(Exception)
       raise "#{method}: #{response.fetch("error").to_json}" if response["error"]
@@ -839,9 +849,14 @@ module MiniCapybaraDriver
         events << click.merge("type" => "mouseReleased", "buttons" => 0)
       end
 
-      call_batch("Input.dispatchMouseEvent", events, session)
-      @mouse[:x] = x
-      @mouse[:y] = y
+      call_batch("Input.dispatchMouseEvent", events, session) do |index|
+        if index.zero?
+          @mouse[:x] = x
+          @mouse[:y] = y
+        else
+          @mouse[:buttons] = events.fetch(index).fetch("buttons")
+        end
+      end
     end
 
     def reset_mouse(session)
