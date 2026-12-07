@@ -237,7 +237,7 @@ class BrowserTest < Minitest::Test
     reset_url = "#{session.server.base_url}/reset-page"
     session.visit("/popup")
 
-    2.times do
+    4.times do
       session.execute_script(<<~JS)
         sessionStorage.setItem("example", "session");
         localStorage.setItem("example", "local");

@@ -8,6 +8,7 @@ require "rack"
 
 driver, chromium, chromedriver, playwright_cli, iterations = ARGV
 unsandboxed = ENV["CAPYBARA_BENCHMARK_NO_SANDBOX"] == "1"
+viewport = { width: 1400, height: 1400 }.freeze
 
 case driver
 when "mini_capybara_driver"
@@ -25,7 +26,13 @@ when "cuprite"
 
   Capybara.register_driver(:benchmark) do |app|
     browser_options = unsandboxed ? { "no-sandbox" => nil } : {}
-    Capybara::Cuprite::Driver.new(app, browser_path: chromium, headless: true, browser_options:)
+    Capybara::Cuprite::Driver.new(
+      app,
+      browser_path: chromium,
+      headless: true,
+      browser_options:,
+      window_size: viewport.values,
+    )
   end
 when "playwright"
   require "capybara-playwright-driver"
@@ -36,6 +43,7 @@ when "playwright"
       browser_type: :chromium,
       executablePath: chromium,
       headless: true,
+      viewport:,
       playwright_cli_executable_path: playwright_cli,
     )
   end
@@ -46,6 +54,7 @@ when "selenium"
     args = ["--headless"]
     args << "--no-sandbox" if unsandboxed
     options = Selenium::WebDriver::Chrome::Options.new(binary: chromium, args:)
+    options.add_emulation(device_metrics: viewport.merge(pixel_ratio: 1, mobile: false))
     service = Selenium::WebDriver::Service.chrome(path: chromedriver)
     Capybara::Selenium::Driver.new(app, browser: :chrome, options:, service:)
   end
@@ -109,9 +118,16 @@ reset_session = -> do
   end
 end
 
+verify_viewport = -> do
+  actual = session.evaluate_script("[window.innerWidth, window.innerHeight, window.devicePixelRatio]")
+  expected = [*viewport.values, 1]
+  raise "Expected viewport #{expected.inspect}, got #{actual.inspect}" unless actual == expected
+end
+
 begin
   session.visit("/ready")
   session.assert_text("Ready")
+  verify_viewport.call
   ready_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
   Integer(iterations).times do
@@ -127,8 +143,9 @@ begin
   end
   form_finished_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  Integer(iterations).times do
+  Integer(iterations).times do |index|
     session.visit("/issues")
+    verify_viewport.call if index.zero?
     session.assert_selector("tbody tr", count: 60)
     session.fill_in("Search issues", with: "Network")
     session.click_button("Search")

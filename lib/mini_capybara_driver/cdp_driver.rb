@@ -40,6 +40,7 @@ module MiniCapybaraDriver
       shift: "Shift",
     }.freeze
     REUSABLE_PAGE_HEAP_BYTES = 128 * 1024 * 1024
+    PAGE_REUSES_BETWEEN_COLLECTIONS = 3
     PAGE_REUSE_TARGET_TYPES = %w[page worker shared_worker service_worker].freeze
     REUSE_SAFE_COMMANDS = Set.new(%w[
       Browser.resetPermissions
@@ -56,6 +57,7 @@ module MiniCapybaraDriver
       Driver.sendKeys
       Driver.setChecked
       Driver.setValue
+      HeapProfiler.collectGarbage
       Page.captureScreenshot
       Page.createIsolatedWorld
       Page.enable
@@ -79,6 +81,7 @@ module MiniCapybaraDriver
     ]).freeze
     private_constant :KEY_MODIFIERS,
                      :REUSABLE_PAGE_HEAP_BYTES,
+                     :PAGE_REUSES_BETWEEN_COLLECTIONS,
                      :PAGE_REUSE_TARGET_TYPES,
                      :REUSE_SAFE_COMMANDS
 
@@ -823,6 +826,11 @@ module MiniCapybaraDriver
       @reused_page = false
       if reuse_browser_page
         clear_reused_page_storage
+        @page.reuses_since_collection += 1
+        if @page.reuses_since_collection == PAGE_REUSES_BETWEEN_COLLECTIONS
+          @page.reuses_since_collection = 0
+          command("HeapProfiler.collectGarbage")
+        end
         @reused_page = true
       else
         fresh_context = @fresh_context_on_reset || @scoped_storage_reset
@@ -1122,9 +1130,7 @@ module MiniCapybaraDriver
     def launch_browser
       quit if @client
       @profile = Dir.mktmpdir("mini-capybara-")
-      launch_args = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
-      launch_args -= %w[--headless --hide-scrollbars] unless @headless
-      arguments = [@executable, *launch_args, *@args, "--user-data-dir=#{@profile}"]
+      arguments = [@executable, *chromium_arguments, "--user-data-dir=#{@profile}"]
       @client = CDPClient.new(arguments, browser_log: @browser_log, slow_motion_ms: @slow_motion_ms) do |event|
         report_event(event)
       end
@@ -1137,6 +1143,26 @@ module MiniCapybaraDriver
     rescue StandardError
       quit
       raise
+    end
+
+    def chromium_arguments
+      flags = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
+      flags -= %w[--headless --hide-scrollbars] unless @headless
+      flags.push(*@args)
+      return flags unless @headless
+
+      spare_renderer = "SpareRendererForSitePerProcess"
+      enable_prefix = "--enable-features="
+      enabled = flags.reverse_each.find { |flag| flag.start_with?(enable_prefix) }
+      if enabled.to_s.delete_prefix(enable_prefix).split(",").any? { |feature| feature.split(/[<:]/, 2).first == spare_renderer }
+        return flags
+      end
+
+      disable_prefix = "--disable-features="
+      index = flags.rindex { |flag| flag.start_with?(disable_prefix) } || flags.length
+      disabled = flags[index].to_s.delete_prefix(disable_prefix).split(",")
+      flags[index] = "#{disable_prefix}#{(disabled | [spare_renderer]).join(",")}"
+      flags
     end
 
     def create_browser_context
