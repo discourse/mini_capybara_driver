@@ -62,6 +62,13 @@ class BrowserTest < Minitest::Test
       persistent_profile: MODE == "headless-shell",
     )
   end
+  if MODE == "headless-shell"
+    MiniCapybaraDriver.register(
+      :unthrottled_browser_contract,
+      **options.compact,
+      args: %w[--disable-gpu-vsync --disable-frame-rate-limit],
+    )
+  end
 
   def self.browser_session
     @page ||= Capybara::Session.new(:browser_contract, BrowserContractApp.new)
@@ -76,6 +83,29 @@ class BrowserTest < Minitest::Test
 
   def teardown
     page&.reset!
+  end
+
+  def test_click_finishes_before_a_frame_scheduled_by_pointer_down
+    skip "Requires unthrottled Chromium frames" unless MODE == "headless-shell"
+
+    session = Capybara::Session.new(:unthrottled_browser_contract, BrowserContractApp.new)
+    session.visit("/")
+    session.execute_script(<<~JS)
+      const button = document.createElement("button");
+      button.textContent = "Move me";
+      button.style.cssText = "position: fixed; top: 100px; left: 48px";
+      button.addEventListener("pointerdown", () => {
+        requestAnimationFrame(() => { button.style.left = "288px"; });
+      });
+      button.addEventListener("click", () => { button.textContent = "Activated"; });
+      document.body.append(button);
+    JS
+
+    session.click_button("Move me")
+
+    session.assert_selector(:button, "Activated")
+  ensure
+    session&.quit
   end
 
   def test_finds_visible_elements_and_submits_a_form

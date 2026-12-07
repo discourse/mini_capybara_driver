@@ -24,6 +24,7 @@ module MiniCapybaraDriver
         JS
       end
     KEY_MODIFIER_FLAGS = { "Alt" => 1, "Control" => 2, "Meta" => 4, "Shift" => 8 }.freeze
+    MOUSE_BUTTON_FLAGS = { "left" => 1, "right" => 2, "middle" => 4 }.freeze
     MAC_EDITING_COMMANDS = {
       KEY_MODIFIER_FLAGS.fetch("Meta") => {
         "KeyA" => "selectAll",
@@ -40,7 +41,7 @@ module MiniCapybaraDriver
         "ArrowRight" => "moveToRightEndOfLineAndModifySelection",
       }.freeze,
     }.freeze
-    private_constant :SELECTORS, :KEY_MODIFIER_FLAGS, :MAC_EDITING_COMMANDS
+    private_constant :SELECTORS, :KEY_MODIFIER_FLAGS, :MOUSE_BUTTON_FLAGS, :MAC_EDITING_COMMANDS
 
     def initialize(arguments, browser_log:, slow_motion_ms:, &on_event)
       @on_event = on_event
@@ -170,6 +171,17 @@ module MiniCapybaraDriver
     def write_request(request)
       @write_mutex.synchronize { @commands.write(JSON.generate(request), "\0") }
     rescue IOError, Errno::EPIPE => error
+      close_after_write_error(error)
+    end
+
+    def write_requests(requests)
+      payload = requests.map { |request| JSON.generate(request) << "\0" }.join
+      @write_mutex.synchronize { @commands.write(payload) }
+    rescue IOError, Errno::EPIPE => error
+      close_after_write_error(error)
+    end
+
+    def close_after_write_error(error)
       closed = ConnectionClosed.new("Chrome CDP connection closed: #{error.message}")
       fail_pending(closed)
       raise closed
@@ -177,23 +189,46 @@ module MiniCapybaraDriver
 
     def call(method, params = {}, session = nil)
       response_queue = Queue.new
-      id = nil
-      @mutex.synchronize do
+      request = pending_request(method, params, session, response_queue)
+      write_request(request)
+      await_response(method, response_queue)
+    ensure
+      @mutex.synchronize { @pending.delete(request.fetch(:id)) } if request
+    end
+
+    def call_batch(method, argument_sets, session)
+      requests = []
+      response_queues = argument_sets.map do |params|
+        response_queue = Queue.new
+        requests << pending_request(method, params, session, response_queue)
+        response_queue
+      end
+
+      write_requests(requests)
+      response_queues.each { |queue| await_response(method, queue) }
+    ensure
+      @mutex.synchronize { requests.each { |request| @pending.delete(request.fetch(:id)) } }
+    end
+
+    def pending_request(method, params, session, response_queue)
+      id = @mutex.synchronize do
         raise @closed_error if @closed_error
         @sequence += 1
-        id = @sequence
-        @pending[id] = response_queue
+        @pending[@sequence] = response_queue
+        @sequence
       end
+
       request = { id: id, method: method, params: params }
       request[:sessionId] = session if session
-      write_request(request)
+      request
+    end
+
+    def await_response(method, response_queue)
       response = response_queue.pop(timeout: 30)
       raise CommandTimeout, "CDP command timed out: #{method}" unless response
       raise response if response.is_a?(Exception)
       raise "#{method}: #{response.fetch("error").to_json}" if response["error"]
       response.fetch("result")
-    ensure
-      @mutex.synchronize { @pending.delete(id) } if id
     end
 
     def dispatch(method, params, session)
@@ -485,18 +520,11 @@ module MiniCapybaraDriver
       action_error = nil
       begin
         with_modifiers(session, params["modifiers"]) do |modifiers|
-          current = point.merge("modifiers" => modifiers)
-          mouse_move(session, current)
-          (1..clicks).each do |count|
-            options = {
-              "clickCount" => count,
-              "modifiers" => modifiers,
-              "button" => params.fetch("button", "left"),
-            }
-            mouse_button(session, options, true)
-            mouse_button(session, options, false)
-            sent = true
-          end
+          mouse_click(
+            session,
+            point.merge("modifiers" => modifiers, "button" => params.fetch("button", "left"), "clickCount" => clicks),
+          )
+          sent = true
         end
       rescue StandardError => error
         action_error = error
@@ -751,7 +779,7 @@ module MiniCapybaraDriver
 
     def mouse_button(session, params, down)
       button = params.fetch("button", "left")
-      flag = { "left" => 1, "right" => 2, "middle" => 4 }[button]
+      flag = MOUSE_BUTTON_FLAGS[button]
       raise "Unsupported mouse button" unless flag
       buttons = down ? (@mouse[:buttons] | flag) : (@mouse[:buttons] & ~flag)
       if !down && button == "left" && @mouse[:drag]
@@ -780,13 +808,40 @@ module MiniCapybaraDriver
     def mouse_click(session, params)
       count = params.fetch("clickCount", 1)
       raise "Unsupported click count" unless (1..3).cover?(count)
+      button = params.fetch("button", "left")
+      modifiers = params.fetch("modifiers", 0)
+
+      if @mouse[:buttons].zero? && !@mouse[:drag]
+        click_events(session, params, count: count, button: button, modifiers: modifiers)
+        return {}
+      end
+
       mouse_move(session, params)
       1.upto(count) do |index|
-        options = { "button" => params.fetch("button", "left"), "clickCount" => index }
+        options = { "button" => button, "clickCount" => index, "modifiers" => modifiers }
         mouse_button(session, options, true)
         mouse_button(session, options, false)
       end
       {}
+    end
+
+    def click_events(session, params, count:, button:, modifiers:)
+      flag = MOUSE_BUTTON_FLAGS[button]
+      raise "Unsupported mouse button" unless flag
+
+      x = params.fetch("x").to_f
+      y = params.fetch("y").to_f
+      coordinates = { "x" => x, "y" => y, "modifiers" => modifiers }
+      events = [coordinates.merge("type" => "mouseMoved", "button" => "none", "buttons" => 0)]
+      1.upto(count) do |index|
+        click = coordinates.merge("button" => button, "clickCount" => index)
+        events << click.merge("type" => "mousePressed", "buttons" => flag)
+        events << click.merge("type" => "mouseReleased", "buttons" => 0)
+      end
+
+      call_batch("Input.dispatchMouseEvent", events, session)
+      @mouse[:x] = x
+      @mouse[:y] = y
     end
 
     def reset_mouse(session)
