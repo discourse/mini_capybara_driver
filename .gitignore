@@ -1,5 +1,6 @@
 /.bundle/
 /Gemfile.lock
+/benchmark/node_modules/
 /pkg/
 /tmp/
 /*.gem

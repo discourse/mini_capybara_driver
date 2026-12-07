@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gem "mini_capybara_driver", path: ".."
+gem "capybara-playwright-driver", "0.5.15"
+gem "cuprite", "1.0"
+gem "playwright-ruby-client", "1.65.1"
+gem "puma"
+gem "rackup"
+gem "selenium-webdriver", "4.54.0"

@@ -50,6 +50,30 @@ Capybara.default_driver = :system_browser
 
 Set `headless: false` for a visible window. Safari always runs with a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
 
+## Capybara benchmark
+
+Each sample starts a Ruby process and a browser, submits and checks a local form 50 times, resets the Capybara session after each submission, and exits. All drivers use the same headless Chrome for Testing binary. Mini Capybara Driver uses page reuse, as configured in Discourse.
+
+Medians of three serial runs on a Mac Studio (M4 Max, macOS 26.6.2), with Ruby 3.4.9 and Chrome for Testing 156.0.8078.4. CPU time is user plus system time. Max RSS is the peak reported by `/usr/bin/time` for a single process.
+
+| Driver | Wall time (s) | CPU time (s) | Max RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Mini Capybara Driver 0.1.0 | 9.50 | 9.12 | 213.3 |
+| Selenium 4.54.0 | 7.02 | 6.16 | 232.5 |
+| Playwright adapter 0.5.15 | 12.99 | 25.57 | 216.0 |
+| Cuprite 1.0 | 17.92 | 21.78 | 216.3 |
+
+Run from a repository checkout on macOS or Linux with Node.js, npm, and `/usr/bin/time` available.
+
+```sh
+BUNDLE_GEMFILE=benchmark/Gemfile bundle install
+BUNDLE_GEMFILE=benchmark/Gemfile bundle exec ruby benchmark/run.rb
+```
+
+On Debian or Ubuntu, `/usr/bin/time` comes from the `time` package. Use `BUNDLE_GEMFILE=benchmark/Gemfile bundle exec mini_capybara_driver install-deps chromium` after `bundle install` if Chromium needs system libraries. Pass the number of submissions and rounds as optional arguments, for example `benchmark/run.rb 100 5`.
+
+For disposable containers without Chrome sandbox support, set `CAPYBARA_BENCHMARK_NO_SANDBOX=1`.
+
 ## License
 
 Copyright 2014 to 2026 Civilized Discourse Construction Kit, Inc. Distributed under the GNU General Public License, version 2 or any later version.
