@@ -50,20 +50,7 @@ Capybara.default_driver = :system_browser
 
 Set `headless: false` for a visible window. Safari always runs with a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
 
-## Benchmarks
-
-### Discourse Core system tests
-
-Mini Capybara Driver used 36% less wall time than Capybara Selenium for the full Core system test job. Both runs used the same 2,123 examples, seed `54380`, and eight workers with Chrome Headless Shell 156.0.8078.4 in Docker on a Mac Studio M4 Max. [Discourse revision](https://github.com/discourse/discourse/commit/bd17dd2ed046573119d32277916d5643ea2cb52b)
-
-| Driver | Wall time (s) | CPU time (s) | Peak container working set (GiB) | Failures at exit |
-| --- | ---: | ---: | ---: | ---: |
-| Mini Capybara Driver 0.1.0 | 308.27 | 2,806.56 | 15.73 | 0 |
-| Capybara Selenium 4.54.0 | 483.97 | 4,327.01 | 24.49 | 23 |
-
-Both Mini Capybara Driver failures passed on retry. Selenium used a compatibility adapter for Discourse's browser helpers, and 15 of its failed examples took at least 20 seconds each. Among the 2,096 examples that passed on the first attempt with both drivers, median example time was 0.84 seconds for Mini Capybara Driver and 1.19 seconds for Selenium.
-
-### Local form benchmark
+## Local form benchmark
 
 Each sample starts Ruby and a browser, submits and checks a local form 50 times, resets the Capybara session after each submission, and exits. The benchmark checks that Mini Capybara Driver reuses the page on every reset.
 
