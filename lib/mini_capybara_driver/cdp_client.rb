@@ -850,12 +850,9 @@ module MiniCapybaraDriver
       end
 
       call_batch("Input.dispatchMouseEvent", events, session) do |index|
-        if index.zero?
-          @mouse[:x] = x
-          @mouse[:y] = y
-        else
-          @mouse[:buttons] = events.fetch(index).fetch("buttons")
-        end
+        @mouse[:x] = x
+        @mouse[:y] = y
+        @mouse[:buttons] = events.fetch(index).fetch("buttons")
       end
     end
 
@@ -864,7 +861,7 @@ module MiniCapybaraDriver
         drag_event(session, "dragCancel", @mouse[:x], @mouse[:y], @mouse[:drag])
         @mouse[:drag] = nil
       end
-      [["left", 1], ["right", 2], ["middle", 4]].each do |button, flag|
+      MOUSE_BUTTON_FLAGS.each do |button, flag|
         mouse_button(session, { "button" => button }, false) if (@mouse[:buttons] & flag) != 0
       end
       {}

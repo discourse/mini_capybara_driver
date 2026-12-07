@@ -56,7 +56,7 @@ Set `headless: false` for a visible window. Safari always runs with a visible wi
 
 Mini Capybara Driver led wall and CPU time. Its peak memory was 966.1 MiB, 1.4% above Cuprite’s 952.5 MiB.
 
-The charts show medians of four serial samples per driver. The original comparison rotated the driver order each round. The chart uses four additional Mini Capybara Driver samples after the ordered click change. The benchmark ran in a Colima ARM64 Linux container on an M4 Max Mac Studio using Ruby 4.0.10. All drivers used the same headless Chrome for Testing 156.0.8078.4 binary and a 1400 × 1400 viewport at device pixel ratio 1. The benchmark uses Mini Capybara Driver at commit `98e3bfe` and the other drivers pinned in [the benchmark Gemfile](benchmark/Gemfile).
+The charts show medians of four serial samples per driver. The original comparison at `c5c2558` rotated the driver order each round. The chart combines the other drivers from that run with four Mini Capybara Driver samples at commit `98e3bfe`. The benchmark ran in a Colima ARM64 Linux container on an M4 Max Mac Studio using Ruby 4.0.10. All drivers used the same headless Chrome for Testing 156.0.8078.4 binary and a 1400 × 1400 viewport at device pixel ratio 1. The other drivers are pinned in [the benchmark Gemfile](benchmark/Gemfile).
 
 Each sample starts a fresh worker and browser, verifies 50 local form submissions, then filters and edits issues 50 times in a small app that uses asynchronous requests. The benchmark resets the Capybara session after each example and verifies that Mini Capybara Driver reuses the page on each reset.
 

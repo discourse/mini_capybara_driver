@@ -322,6 +322,36 @@ class BrowserTest < Minitest::Test
     session&.quit
   end
 
+  def test_replaces_the_tab_when_garbage_collection_fails_during_reuse
+    skip "Requires Chromium page reuse" unless BROWSER == :chromium
+
+    session = Capybara::Session.new(:reusable_browser_contract, BrowserContractApp.new)
+    session.visit("/")
+    session.reset!
+    session.visit("/")
+    driver = session.driver
+    window = session.current_window
+    reset_url = "#{session.server.base_url}/reset-page"
+    original_command = driver.method(:command)
+    driver.define_singleton_method(:command) do |method, *args, **options|
+      raise "HeapProfiler.collectGarbage: collection failed" if method == "HeapProfiler.collectGarbage"
+
+      original_command.call(method, *args, **options)
+    end
+
+    2.times do
+      assert driver.with_page_reuse(reset_url:) { session.reset! }
+      session.visit("/")
+    end
+
+    refute driver.with_page_reuse(reset_url:) { session.reset! }
+    assert window.closed?
+    session.visit("/")
+    assert session.has_css?("h1", text: "Browser contract")
+  ensure
+    session&.quit
+  end
+
   def test_saves_a_png_screenshot
     Dir.mktmpdir do |directory|
       path = page.save_screenshot(File.join(directory, "page.png"))

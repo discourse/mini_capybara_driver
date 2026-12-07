@@ -826,11 +826,6 @@ module MiniCapybaraDriver
       @reused_page = false
       if reuse_browser_page
         clear_reused_page_storage
-        @page.reuses_since_collection += 1
-        if @page.reuses_since_collection == PAGE_REUSES_BETWEEN_COLLECTIONS
-          @page.reuses_since_collection = 0
-          command("HeapProfiler.collectGarbage")
-        end
         @reused_page = true
       else
         fresh_context = @fresh_context_on_reset || @scoped_storage_reset
@@ -880,12 +875,25 @@ module MiniCapybaraDriver
       return false unless sole_browser_page?
       return false if command("Runtime.getHeapUsage").fetch("usedSize") > REUSABLE_PAGE_HEAP_BYTES
 
-      reset_current_document && !@page&.reuse_unsafe && sole_browser_page?
+      return false unless reset_current_document && !@page&.reuse_unsafe && sole_browser_page?
+
+      @page.reuses_since_collection += 1
+      if @page.reuses_since_collection == PAGE_REUSES_BETWEEN_COLLECTIONS
+        @page.reuses_since_collection = 0
+        command("HeapProfiler.collectGarbage")
+      end
+      true
     rescue StaleElement, NoSuchWindowError, Timeout::Error
       false
     rescue RuntimeError => error
       raise unless document_replaced?(error) ||
-        error.message.start_with?("Page.navigate: ", "Page.resetNavigationHistory: ", "Runtime.getHeapUsage: ", "Runtime.discardConsoleEntries: ")
+        error.message.start_with?(
+          "HeapProfiler.collectGarbage: ",
+          "Page.navigate: ",
+          "Page.resetNavigationHistory: ",
+          "Runtime.getHeapUsage: ",
+          "Runtime.discardConsoleEntries: ",
+        )
       false
     end
 
