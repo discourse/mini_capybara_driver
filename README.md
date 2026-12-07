@@ -52,16 +52,11 @@ Set `headless: false` for a visible window. Safari always runs with a visible wi
 
 ## Browser benchmark
 
-Mini Capybara Driver completed the combined workload fastest, led startup and issue editing, and used the least CPU time. Selenium completed the form workflow fastest. Cuprite had the lowest sampled peak RSS.
+![Wall time, CPU time, and peak process tree RSS by Capybara driver](benchmark/results.png)
 
-| Driver | Total wall (s) | CPU (s) | Peak tree RSS (MiB) | Startup (s) | Form (s) | Issues (s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Mini Capybara Driver 0.1.0 | 19.16 | 8.72 | 1153.8 | 0.59 | 6.78 | 11.70 |
-| Selenium 4.54.0 | 23.32 | 26.45 | 2837.6 | 0.78 | 6.02 | 16.28 |
-| Playwright adapter 0.5.15 | 35.58 | 67.62 | 1228.3 | 1.09 | 12.12 | 22.34 |
-| Cuprite 1.0 | 48.69 | 45.28 | 943.1 | 0.73 | 16.99 | 30.85 |
+Mini Capybara Driver led wall and CPU time. Its peak memory was 960.0 MiB, within 1% of Cuprite’s 952.5 MiB.
 
-The table shows medians of four serial samples per driver with the driver order rotated each round. The benchmark ran on a Mac Studio (M4 Max, macOS 26.6.2) with Ruby 3.4.9 and the same headless Chrome for Testing 156.0.8078.4 binary for all drivers. It uses Mini Capybara Driver from the repository checkout.
+The charts show medians of four serial samples per driver. The driver order rotates each round. The benchmark ran in a Colima ARM64 Linux container on an M4 Max Mac Studio using Ruby 4.0.10. All drivers used the same headless Chrome for Testing 156.0.8078.4 binary and a 1400 × 1400 viewport at device pixel ratio 1. The benchmark uses Mini Capybara Driver at commit `c5c2558` and the other drivers pinned in [the benchmark Gemfile](benchmark/Gemfile).
 
 Each sample starts a fresh worker and browser, verifies 50 local form submissions, then filters and edits issues 50 times in a small app that uses asynchronous requests. The benchmark resets the Capybara session after each example and verifies that Mini Capybara Driver reuses the page on each reset.
 
@@ -71,12 +66,18 @@ Run from a repository checkout on macOS or Linux with Node.js, npm, and `/usr/bi
 
 ```sh
 BUNDLE_GEMFILE=benchmark/Gemfile bundle install
-BUNDLE_GEMFILE=benchmark/Gemfile bundle exec ruby benchmark/run.rb
+BUNDLE_GEMFILE=benchmark/Gemfile bundle exec ruby benchmark/run.rb | tee results.log
 ```
 
 On Debian or Ubuntu, `/usr/bin/time` comes from the `time` package. Use `BUNDLE_GEMFILE=benchmark/Gemfile bundle exec mini_capybara_driver install-deps chromium` after `bundle install` if Chromium needs system libraries. Pass the number of examples per workflow and the number of rounds as optional arguments, for example `benchmark/run.rb 100 5`.
 
 For disposable containers without Chrome sandbox support, set `CAPYBARA_BENCHMARK_NO_SANDBOX=1`.
+
+Render the charts with Python and Matplotlib.
+
+```sh
+python3 benchmark/plot.py results.log benchmark/results.png
+```
 
 ## License
 
