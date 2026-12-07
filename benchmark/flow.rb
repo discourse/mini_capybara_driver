@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
 require "capybara"
+require "json"
 require "rack"
 
 driver, chromium, chromedriver, playwright_cli, iterations = ARGV
@@ -65,17 +68,30 @@ form = <<~HTML
   </form>
 HTML
 
+issues = %w[Network Storage Access].flat_map { |area| (1..20).map { |number| "#{area} #{number}" } }
+issues_page = File.read(File.join(__dir__, "issues.html"))
+
 app = lambda do |environment|
   request = Rack::Request.new(environment)
-  if request.path_info == "/reset-page"
-    return [200, { "content-type" => "text/html" }, ['<!doctype html><meta name="mini-capybara-reset" content="1">']]
-  end
-
-  body = form
-  if request.post?
-    fields = request.params.values_at("name", "color", "newsletter")
-    body = %(<p id="receipt">#{Rack::Utils.escape_html(fields.join(" / "))}</p>)
-  end
+  body =
+    case request.path_info
+    when "/ready"
+      "<p>Ready</p>"
+    when "/reset-page"
+      '<!doctype html><meta name="mini-capybara-reset" content="1">'
+    when "/receipt"
+      fields = request.params.values_at("name", "color", "newsletter")
+      %(<p id="receipt">#{Rack::Utils.escape_html(fields.join(" / "))}</p>)
+    when "/issues"
+      issues_page
+    when "/issues/search"
+      query = request.params.fetch("query", "")
+      return [200, { "content-type" => "application/json" }, [JSON.generate(issues.grep(/#{Regexp.escape(query)}/i))]]
+    when "/issues/save"
+      return [200, { "content-type" => "application/json" }, [JSON.generate(request.params.fetch("title"))]]
+    else
+      form
+    end
   [200, { "content-type" => "text/html; charset=utf-8" }, [body]]
 end
 
@@ -83,8 +99,21 @@ Capybara.server = :puma, { Silent: true }
 Capybara.default_max_wait_time = 5
 session = Capybara::Session.new(:benchmark, app)
 reset_url = "#{session.server.base_url}/reset-page" if driver == "mini_capybara_driver"
+reset_session = -> do
+  if reset_url
+    unless session.driver.with_page_reuse(reset_url:) { session.reset! }
+      raise "Mini Capybara Driver did not reuse the page during reset"
+    end
+  else
+    session.reset!
+  end
+end
 
 begin
+  session.visit("/ready")
+  session.assert_text("Ready")
+  ready_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
   Integer(iterations).times do
     session.visit("/")
     session.fill_in("Name", with: "Ada Lovelace")
@@ -94,14 +123,33 @@ begin
     unless session.has_css?("#receipt", exact_text: "Ada Lovelace / Green / yes")
       raise "The form did not submit the expected values"
     end
-    if reset_url
-      unless session.driver.with_page_reuse(reset_url:) { session.reset! }
-        raise "Mini Capybara Driver did not reuse the page during reset"
-      end
-    else
-      session.reset!
-    end
+    reset_session.call
   end
+  form_finished_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  Integer(iterations).times do
+    session.visit("/issues")
+    session.assert_selector("tbody tr", count: 60)
+    session.fill_in("Search issues", with: "Network")
+    session.click_button("Search")
+    session.assert_selector("tbody tr", count: 20)
+    session.find("tbody tr", text: /\ANetwork 4\s+Edit\z/).click_button("Edit")
+    session.within("dialog[open]") do
+      session.fill_in("Title", with: "Network 4 verified")
+      session.click_button("Save")
+    end
+    session.assert_selector("tbody td", exact_text: "Network 4 verified")
+    reset_session.call
+  end
+  issues_finished_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  puts JSON.generate(
+    [
+      ready_at - started_at,
+      form_finished_at - ready_at,
+      issues_finished_at - form_finished_at,
+    ],
+  )
 ensure
   session.quit
 end

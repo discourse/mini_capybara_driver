@@ -50,18 +50,22 @@ Capybara.default_driver = :system_browser
 
 Set `headless: false` for a visible window. Safari always runs with a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
 
-## Local form benchmark
+## Browser benchmark
 
-Each sample starts Ruby and a browser, submits and checks a local form 50 times, resets the Capybara session after each submission, and exits. The benchmark checks that Mini Capybara Driver reuses the page on every reset.
+Mini Capybara Driver completed the combined workload fastest, led startup and issue editing, and used the least CPU time. Selenium completed the form workflow fastest. Cuprite had the lowest sampled peak RSS.
 
-Medians of three serial runs on a Mac Studio (M4 Max, macOS 26.6.2), with Ruby 3.4.9 and the same headless Chrome for Testing 156.0.8078.4 binary for all drivers. CPU time is user plus system time. Max RSS is the peak reported by `/usr/bin/time` for a single process.
+| Driver | Total wall (s) | CPU (s) | Peak tree RSS (MiB) | Startup (s) | Form (s) | Issues (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mini Capybara Driver 0.1.0 | 19.16 | 8.72 | 1153.8 | 0.59 | 6.78 | 11.70 |
+| Selenium 4.54.0 | 23.32 | 26.45 | 2837.6 | 0.78 | 6.02 | 16.28 |
+| Playwright adapter 0.5.15 | 35.58 | 67.62 | 1228.3 | 1.09 | 12.12 | 22.34 |
+| Cuprite 1.0 | 48.69 | 45.28 | 943.1 | 0.73 | 16.99 | 30.85 |
 
-| Driver | Wall time (s) | CPU time (s) | Max RSS (MiB) |
-| --- | ---: | ---: | ---: |
-| Mini Capybara Driver 0.1.0 | 7.88 | 4.56 | 218.4 |
-| Selenium 4.54.0 | 7.08 | 6.17 | 232.4 |
-| Playwright adapter 0.5.15 | 13.26 | 25.63 | 214.9 |
-| Cuprite 1.0 | 18.09 | 21.82 | 216.1 |
+The table shows medians of four serial samples per driver with the driver order rotated each round. The benchmark ran on a Mac Studio (M4 Max, macOS 26.6.2) with Ruby 3.4.9 and the same headless Chrome for Testing 156.0.8078.4 binary for all drivers. It uses Mini Capybara Driver from the repository checkout.
+
+Each sample starts a fresh worker and browser, verifies 50 local form submissions, then filters and edits issues 50 times in a small app that uses asynchronous requests. The benchmark resets the Capybara session after each example and verifies that Mini Capybara Driver reuses the page on each reset.
+
+Startup runs from the worker's first statement to its readiness check. Total wall time includes browser shutdown. CPU time is user plus system time. Peak tree RSS is the largest observed sum of resident memory across the timed process tree, including the browser, sampled roughly every 100 ms. Shared memory can count toward the RSS of multiple processes.
 
 Run from a repository checkout on macOS or Linux with Node.js, npm, and `/usr/bin/time` available.
 
@@ -70,7 +74,7 @@ BUNDLE_GEMFILE=benchmark/Gemfile bundle install
 BUNDLE_GEMFILE=benchmark/Gemfile bundle exec ruby benchmark/run.rb
 ```
 
-On Debian or Ubuntu, `/usr/bin/time` comes from the `time` package. Use `BUNDLE_GEMFILE=benchmark/Gemfile bundle exec mini_capybara_driver install-deps chromium` after `bundle install` if Chromium needs system libraries. Pass the number of submissions and rounds as optional arguments, for example `benchmark/run.rb 100 5`.
+On Debian or Ubuntu, `/usr/bin/time` comes from the `time` package. Use `BUNDLE_GEMFILE=benchmark/Gemfile bundle exec mini_capybara_driver install-deps chromium` after `bundle install` if Chromium needs system libraries. Pass the number of examples per workflow and the number of rounds as optional arguments, for example `benchmark/run.rb 100 5`.
 
 For disposable containers without Chrome sandbox support, set `CAPYBARA_BENCHMARK_NO_SANDBOX=1`.
 

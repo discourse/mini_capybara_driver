@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Issues</title>
+  <form id="search-form">
+    <label>Search issues <input name="query"></label>
+    <button>Search</button>
+  </form>
+  <table>
+    <thead>
+      <tr><th>Title</th><th>Actions</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <dialog>
+    <form id="edit-form">
+      <label>Title <input name="title" required></label>
+      <button>Save</button>
+    </form>
+  </dialog>
+  <script>
+    const tableBody = document.querySelector("tbody");
+    const searchForm = document.querySelector("#search-form");
+    const editForm = document.querySelector("#edit-form");
+    const dialog = document.querySelector("dialog");
+    let editedTitle;
+
+    function issueRow(title) {
+      const row = document.createElement("tr");
+      const titleCell = row.insertCell();
+      titleCell.textContent = title;
+      const button = document.createElement("button");
+      button.textContent = "Edit";
+      button.addEventListener("click", () => {
+        editedTitle = titleCell;
+        editForm.elements.title.value = titleCell.textContent;
+        dialog.showModal();
+      });
+      row.insertCell().append(button);
+      return row;
+    }
+
+    async function showIssues() {
+      const query = new URLSearchParams(new FormData(searchForm));
+      const response = await fetch("/issues/search?" + query);
+      const issues = await response.json();
+      tableBody.replaceChildren(...issues.map(issueRow));
+    }
+
+    searchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      showIssues();
+    });
+    editForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = new URLSearchParams(new FormData(editForm));
+      const response = await fetch("/issues/save", { method: "POST", body });
+      editedTitle.textContent = await response.json();
+      dialog.close();
+    });
+    showIssues();
+  </script>
+</html>
