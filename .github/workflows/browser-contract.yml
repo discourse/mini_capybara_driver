@@ -59,11 +59,23 @@ jobs:
       - name: Install browser
         shell: bash
         run: |
+          browser="${{ matrix.browser }}"
           flags=(--with-deps)
           if [[ "${{ matrix.mode }}" == headless-shell ]]; then
             flags+=(--headless-shell)
           fi
-          bundle exec mini_capybara_driver install "${flags[@]}" "${{ matrix.browser }}"
+          if [[ "$browser" == edge ]]; then
+            flags+=(--exact)
+          fi
+          executable="$(bundle exec mini_capybara_driver install "${flags[@]}" "$browser")"
+          case "$browser" in
+            webkit) dpkg-query -W webkit2gtk-driver ;;
+            safari)
+              /usr/bin/safaridriver --version
+              sw_vers
+              ;;
+            *) "$executable" --version ;;
+          esac
 
       - name: Install video recording tool
         if: runner.os == 'macOS' && (matrix.browser == 'chromium' || matrix.browser == 'edge')

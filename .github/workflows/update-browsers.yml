@@ -1,0 +1,71 @@
+name: Update browsers
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-browser-versions
+
+jobs:
+  update:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GH_PUSH_TOKEN || github.token }}
+      WORKFLOW_TOKEN: ${{ secrets.GH_PUSH_TOKEN == '' }}
+      BASE_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.GH_PUSH_TOKEN || github.token }}
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Check browser releases
+        shell: bash
+        run: ruby script/update_browser_versions.rb | tee "$RUNNER_TEMP/browser-versions"
+      - name: Open browser update pull request
+        shell: bash
+        run: |
+          if git diff --quiet; then
+            echo "Browser pins are current."
+            exit 0
+          fi
+
+          prefix="automation/browser-versions-"
+          open_branch="$(gh pr list --state open --json headRefName --jq '[.[] | .headRefName | select(startswith("automation/browser-versions-"))] | first // ""')"
+          if [[ -n "$open_branch" ]]; then
+            echo "A browser update pull request is already open."
+            branch="$open_branch"
+          else
+            manifest=lib/mini_capybara_driver/browser_versions.json
+            checksum="$(git hash-object "$manifest")"
+            branch="$prefix${GITHUB_SHA:0:8}-${checksum:0:12}"
+            if [[ -z "$(git ls-remote --heads origin "refs/heads/$branch")" ]]; then
+              git switch -c "$branch"
+              git add "$manifest" lib/mini_capybara_driver/version.rb
+              git -c user.name="github-actions[bot]" \
+                  -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                  commit -m "Update browser pins"
+              git push origin "HEAD:refs/heads/$branch"
+            fi
+
+            body="$RUNNER_TEMP/browser-update.md"
+            sed 's/^/- /' "$RUNNER_TEMP/browser-versions" > "$body"
+            gh pr create --base "$BASE_BRANCH" --head "$branch" --title "Update browser pins" --body-file "$body"
+          fi
+
+          if [[ "$WORKFLOW_TOKEN" == true ]]; then
+            runs="$(gh run list --workflow browser-contract.yml --branch "$branch" --event workflow_dispatch --limit 1 --json databaseId --jq length)"
+            if [[ "$runs" == 0 ]]; then
+              gh workflow run browser-contract.yml --ref "$branch"
+            fi
+          fi

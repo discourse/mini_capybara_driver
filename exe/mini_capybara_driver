@@ -7,7 +7,7 @@ require "mini_capybara_driver/firefox_installation"
 require "optparse"
 
 command = ARGV.shift
-headless_shell = with_deps = false
+headless_shell = with_deps = exact = false
 parser = OptionParser.new do |options|
   options.banner = <<~USAGE
     Usage: mini_capybara_driver install [--with-deps] (chromium|edge|firefox|safari|webkit)
@@ -16,6 +16,7 @@ parser = OptionParser.new do |options|
   USAGE
   options.on("--headless-shell", "Use Chrome Headless Shell") { headless_shell = true }
   options.on("--with-deps", "Install system dependencies with the browser") { with_deps = true }
+  options.on("--exact", "Require the pinned Microsoft Edge version") { exact = true }
 end
 if %w[-h --help].include?(command)
   puts parser
@@ -33,7 +34,8 @@ begin
     else []
     end
   unless ARGV.one? && supported.include?(browser) && (!with_deps || command == "install") &&
-           (!headless_shell || (browser == "chromium" && command != "install-deps"))
+           (!headless_shell || (browser == "chromium" && command != "install-deps")) &&
+           (!exact || (browser == "edge" && command == "install"))
     abort parser.to_s
   end
 
@@ -57,7 +59,7 @@ begin
     MiniCapybaraDriver::SystemDependencies.install(:firefox) if with_deps
     puts MiniCapybaraDriver::FirefoxInstallation.new.install
   when "edge"
-    puts MiniCapybaraDriver::EdgeInstallation.install(with_deps:)
+    puts MiniCapybaraDriver::EdgeInstallation.install(with_deps:, exact:)
   when "safari"
     abort "Safari setup requires macOS with Safari installed." unless File.executable?("/usr/bin/safaridriver")
 

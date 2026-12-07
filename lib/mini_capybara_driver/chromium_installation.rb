@@ -4,13 +4,14 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "browser_versions"
 
 module MiniCapybaraDriver
   class ChromiumInstallation
     class Error < StandardError
     end
 
-    VERSION = "156.0.8078.4"
+    VERSION = BrowserVersions["chromium"].fetch("version")
     CACHE_NAME = "mini_capybara_driver"
     private_constant :VERSION, :CACHE_NAME
 

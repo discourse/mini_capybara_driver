@@ -4,19 +4,16 @@ require "fileutils"
 require "rbconfig"
 require "tmpdir"
 require_relative "browser_download"
+require_relative "browser_versions"
 
 module MiniCapybaraDriver
   class FirefoxInstallation
     class Error < StandardError
     end
 
-    VERSION = "161.0.1"
-    ASSETS = {
-      "linux-x86_64" => ["firefox-#{VERSION}.tar.xz", "9ea2b36e5d7e5d2b73893d632dee3a74a6d3f35216a2f609b938cb1a8f5f91e9"],
-      "linux-aarch64" => ["firefox-#{VERSION}.tar.xz", "8823be72d0b519f73061d3010728d6eaf2be49ab5c28b310c59cd9efbd391a6d"],
-      "mac" => ["Firefox%20#{VERSION}.dmg", "ca0d765e5c4bbf95015aafedafcbfb3a5dfd610cbf3287d84f84e82812e48956"],
-    }.freeze
-    private_constant :VERSION, :ASSETS
+    RELEASE = BrowserVersions["firefox"]
+    VERSION = RELEASE.fetch("version")
+    private_constant :RELEASE, :VERSION
 
     def installed_path
       return unless platform
@@ -63,7 +60,8 @@ module MiniCapybaraDriver
     end
 
     def extract(directory)
-      filename, sha256 = ASSETS.fetch(platform)
+      filename = platform == "mac" ? "Firefox%20#{VERSION}.dmg" : "firefox-#{VERSION}.tar.xz"
+      sha256 = RELEASE.fetch("sha256").fetch(platform)
       Dir.mktmpdir("firefox-", File.dirname(directory)) do |temporary|
         archive = File.join(temporary, filename)
         url = "https://archive.mozilla.org/pub/firefox/releases/#{VERSION}/#{platform}/en-US/#{filename}"
