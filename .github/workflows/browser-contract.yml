@@ -65,6 +65,10 @@ jobs:
           fi
           bundle exec mini_capybara_driver install "${flags[@]}" "${{ matrix.browser }}"
 
+      - name: Install video recording tool
+        if: runner.os == 'macOS' && (matrix.browser == 'chromium' || matrix.browser == 'edge')
+        run: command -v ffmpeg || brew install ffmpeg
+
       - name: Run browser contract
         shell: bash
         run: |

@@ -101,10 +101,10 @@ class BrowserTest < Minitest::Test
 
     message = page.find_field("Message")
     message.send_keys("two + two", %i[shift left], "3")
-    message.send_keys(:home, :shift, "a")
+    message.send_keys(:left, :shift, "a")
     page.click_button("Send")
 
-    assert_css "#receipt", exact_text: "Atwo + tw3 | key=true | click=true"
+    assert_css "#receipt", exact_text: "two + twA3 | key=true | click=true"
   end
 
   def test_visits_a_fragment_and_refreshes_the_document

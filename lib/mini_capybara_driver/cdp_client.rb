@@ -127,7 +127,11 @@ module MiniCapybaraDriver
     def stop_browser_process
       return unless @pid
       begin
-        Process.kill("TERM", -@pid)
+        begin
+          Process.kill("TERM", -@pid)
+        rescue Errno::EPERM
+          Process.kill("TERM", @pid)
+        end
       rescue Errno::ESRCH
         nil
       end
