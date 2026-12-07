@@ -52,7 +52,7 @@ Use `headless: MiniCapybaraDriver.chromium_headless_mode` to prefer an installed
 | `:safari` | macOS. Setup enables WebDriver for the Safari supplied by macOS. |
 | `:webkit` | Debian or Ubuntu. Setup installs WebKitGTK, MiniBrowser, and Xvfb. |
 
-Set `headless: false` for a visible window. Safari always runs with a visible window. Firefox, Safari, and WebKitGTK also accept an `endpoint:` for an existing browser service.
+Set `headless: false` for a visible window. Safari always runs with a visible window. See the [Ruby configuration reference](docs/configuration.md) for options and defaults by browser.
 
 ## Browser benchmark
 

@@ -13,7 +13,7 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.2"
   spec.bindir = "exe"
   spec.executables = %w[mini_capybara_driver]
-  spec.files = Dir["lib/**/*.{rb,js,json}"] + %w[exe/mini_capybara_driver LICENSE.txt README.md]
+  spec.files = Dir["lib/**/*.{rb,js,json}"] + %w[exe/mini_capybara_driver LICENSE.txt README.md docs/configuration.md]
   spec.add_dependency "base64", ">= 0.2"
   spec.add_dependency "capybara", "~> 3.40"
   spec.add_dependency "mini_mime", "~> 1.0"

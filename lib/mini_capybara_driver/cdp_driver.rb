@@ -97,7 +97,8 @@ module MiniCapybaraDriver
       fresh_context_on_reset: false,
       persistent_profile: false,
       reuse_page: false,
-      device_scale_factor: 1,
+      viewport: nil,
+      device_scale_factor: nil,
       mobile_user_agent: nil,
       browser_log: File::NULL,
       slow_motion_ms: 0,
@@ -120,7 +121,13 @@ module MiniCapybaraDriver
       @persistent_profile = persistent_profile
       @reuse_page = reuse_page && block_service_workers && !fresh_context_on_reset && !track_network
       @color_scheme = color_scheme
-      @device_scale_factor = device_scale_factor
+      viewport ||= mobile ? { width: 390, height: 664 } : { width: 1400, height: 1400 }
+      @viewport = {
+        width: viewport.fetch(:width),
+        height: viewport.fetch(:height),
+        deviceScaleFactor: device_scale_factor || (mobile ? 3 : 1),
+        mobile:,
+      }
       @mobile_user_agent = mobile_user_agent
       @browser_log = browser_log
       @slow_motion_ms = slow_motion_ms
@@ -1185,25 +1192,12 @@ module MiniCapybaraDriver
 
     def initialize_page(info)
       context_id = info["browserContextId"]
-      viewport =
-        (
-          if @mobile
-            { width: 390, height: 664, deviceScaleFactor: 3, mobile: true }
-          else
-            {
-              width: 1400,
-              height: 1400,
-              deviceScaleFactor: @device_scale_factor,
-              mobile: false,
-            }
-          end
-        )
       @page =
         NativeBrowserPage.new(
           target: info.fetch("targetId"),
           session: info.fetch("sessionId"),
           context_id: context_id,
-          viewport: viewport,
+          viewport: @viewport,
         )
       @pages_by_target[@page.target] = @page
       @pages_by_session[@page.session] = @page

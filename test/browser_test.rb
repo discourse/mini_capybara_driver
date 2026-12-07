@@ -40,7 +40,8 @@ class BrowserTest < Minitest::Test
   options[binary_option] = executable
   MiniCapybaraDriver.register(:browser_contract, **options.compact)
   if %i[chromium edge firefox].include?(BROWSER)
-    MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, mobile: true)
+    mobile_options = BROWSER == :firefox ? {} : { viewport: { width: 414, height: 736 }, device_scale_factor: 2 }
+    MiniCapybaraDriver.register(:mobile_browser_contract, **options.compact, **mobile_options, mobile: true)
   end
   if %i[chromium edge].include?(BROWSER)
     MiniCapybaraDriver.register(
@@ -51,12 +52,12 @@ class BrowserTest < Minitest::Test
     )
   end
   if BROWSER == :chromium
+    reuse_options = MODE == "headless-shell" ? {} : { reuse_page: true }
     MiniCapybaraDriver.register(
       :reusable_browser_contract,
       **options.compact,
-      reuse_page: true,
+      **reuse_options,
       block_service_workers: true,
-      persistent_profile: MODE == "headless-shell",
     )
   end
   if MODE == "headless-shell"

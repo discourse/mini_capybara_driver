@@ -23,7 +23,8 @@ module MiniCapybaraDriver
       @explicit_path = ENV[@override]
       cache_home = ENV["XDG_CACHE_HOME"] || File.join(Dir.home, ".cache")
       @cache = File.expand_path(ENV["MINI_CAPYBARA_BROWSER_CACHE"] || File.join(cache_home, CACHE_NAME))
-      @image_cache = File.expand_path(ENV["MINI_CAPYBARA_BROWSER_IMAGE_CACHE"] || cache_home)
+      image_cache = ENV["MINI_CAPYBARA_BROWSER_IMAGE_CACHE"]
+      @image_caches = image_cache ? [File.expand_path(image_cache)] : [File.expand_path(cache_home), "/usr/local/share"]
       return if @explicit_path && !@explicit_path.empty?
 
       @platform = platform
@@ -89,11 +90,13 @@ module MiniCapybaraDriver
     def executable?(path) = File.file?(path) && File.executable?(path)
 
     def image_executable
-      executable = File.join(@image_cache, CACHE_NAME, @directory_name, @executable)
-      return executable if executable?(executable)
+      @image_caches.each do |cache|
+        executable = File.join(cache, CACHE_NAME, @directory_name, @executable)
+        return executable if executable?(executable)
+      end
       return unless @platform.start_with?("linux")
 
-      Dir.glob(File.join(@image_cache, "*", "*", @archive_directory, @executable)).find do |candidate|
+      Dir.glob(File.join(@image_caches.first, "*", "*", @archive_directory, @executable)).find do |candidate|
         next false unless executable?(candidate)
 
         output, _, status = Open3.capture3(candidate, "--version")

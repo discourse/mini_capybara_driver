@@ -56,7 +56,7 @@ module MiniCapybaraDriver
       if headless_shell
         raise ArgumentError, "headless: :shell requires browser: :chromium" unless browser == :chromium
 
-        browser_options = browser_options.merge(headless: true)
+        browser_options = { persistent_profile: true, reuse_page: true }.merge(browser_options, headless: true)
       end
       unless browser_options.key?(:executable)
         case browser

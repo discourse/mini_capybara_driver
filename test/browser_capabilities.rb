@@ -436,7 +436,11 @@ module BrowserCapabilities
     mobile.driver.with_browser_page { |browser| browser.touchscreen.tap_point(40, 40) }
 
     assert_equal "Trusted touch", mobile.find("#touch-result").text
-    assert_equal 390, mobile.evaluate_script("innerWidth")
+    if browser_name == :firefox
+      assert_equal 390, mobile.evaluate_script("innerWidth")
+    else
+      assert_equal [414, 736, 2], mobile.evaluate_script("[innerWidth, innerHeight, devicePixelRatio]")
+    end
   ensure
     mobile&.quit
   end
