@@ -240,7 +240,7 @@ module MiniCapybaraDriver
 
   class NativeRoute
     Response = Struct.new(:status, :headers, :body)
-    Request = Struct.new(:url, :method, :headers, :frame)
+    Request = Struct.new(:url, :method, :headers, :frame, :post_data)
     Frame =
       Struct.new(:driver, :session, :id) do
         def url
@@ -268,6 +268,7 @@ module MiniCapybaraDriver
           data.fetch("method"),
           data.fetch("headers"),
           Frame.new(driver, session, params.fetch("frameId")),
+          request_post_data(data),
         )
       @handled = false
     end
@@ -339,6 +340,15 @@ module MiniCapybaraDriver
     end
 
     private
+
+    def request_post_data(data)
+      return data["postData"] if data.key?("postData")
+
+      entries = data["postDataEntries"]
+      return unless entries&.all? { |entry| entry.key?("bytes") }
+
+      entries.map { |entry| Base64.strict_decode64(entry.fetch("bytes")) }.join
+    end
 
     def finish(method, params)
       raise "Route is already handled" if @handled

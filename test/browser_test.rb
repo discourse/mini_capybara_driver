@@ -394,6 +394,25 @@ class BrowserTest < Minitest::Test
     assert_text "Response from the Rack app"
   end
 
+  def test_reads_the_body_of_an_intercepted_post
+    skip "Requires a CDP browser" unless CDP_BROWSERS.include?(BROWSER)
+
+    handler = ->(route, request) do
+      route.fulfill(contentType: "application/json", body: request.post_data)
+    end
+    page.driver.with_browser_page { |browser| browser.route(%r{/route-probe\z}, handler) }
+    payload = { "name" => "Café" }
+
+    response = page.evaluate_async_script(<<~JS, payload)
+      const [payload, done] = arguments;
+      fetch("/route-probe", { method: "POST", body: JSON.stringify(payload) })
+        .then(response => response.json())
+        .then(done, error => done({ error: String(error) }));
+    JS
+
+    assert_equal payload, response
+  end
+
   private
 
   attr_reader :page
