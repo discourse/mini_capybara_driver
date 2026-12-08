@@ -1628,7 +1628,16 @@ module MiniCapybaraDriver
         .map { |handle| self.class.new(driver, handle) }
     end
 
-    def tag_name = read("this.tagName.toLowerCase()")
+    def shadow_root
+      root = driver.evaluate_function(
+        "function() { if (!this.isConnected) throw new Error('NativeStaleElement'); return this.shadowRoot; }",
+        object: native,
+        return_nodes: true,
+      )
+      root || raise(Capybara::ElementNotFound, "Element has no open shadow root")
+    end
+
+    def tag_name = read("this instanceof ShadowRoot ? 'ShadowRoot' : this.tagName.toLowerCase()")
 
     def all_text
       normalize_all_text(read("this.textContent"))

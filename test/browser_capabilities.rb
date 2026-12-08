@@ -21,6 +21,39 @@ module BrowserCapabilities
     assert_css "h1", exact_text: "Frame host"
   end
 
+  def test_finds_and_clicks_inside_nested_open_shadow_roots
+    only_on(*CDP_BROWSERS)
+    page.execute_script(<<~JS)
+      document.body.innerHTML = '<div id="host"></div><button>Outside</button>';
+      const outer = document.querySelector('#host').attachShadow({ mode: 'open' });
+      outer.innerHTML = '<div id="nested"></div>';
+      const inner = outer.querySelector('#nested').attachShadow({ mode: 'open' });
+      inner.innerHTML = '<button>Inside</button>';
+      inner.querySelector('button').onclick = (event) => event.target.textContent = 'Clicked';
+    JS
+
+    page.using_wait_time(0) do
+      assert_raises(Capybara::ElementNotFound) { page.find("button").shadow_root }
+    end
+    outer = page.find("#host").shadow_root
+    assert_equal "ShadowRoot", outer.tag_name
+    outer.assert_no_selector("button", wait: 0)
+    inner = outer.find("#nested").shadow_root
+    inner.find("button", text: "Inside").click
+    inner.assert_selector("button", text: "Clicked")
+  end
+
+  def test_waits_for_a_shadow_root_to_attach
+    only_on(*CDP_BROWSERS)
+    page.execute_script(<<~JS)
+      document.body.innerHTML = '<div id="host"></div>';
+      const host = document.querySelector("#host");
+      setTimeout(() => { host.attachShadow({ mode: "open" }).innerHTML = "<span>Ready</span>"; }, 100);
+    JS
+
+    page.find("#host").shadow_root.assert_selector("span", text: "Ready")
+  end
+
   def test_preserves_selector_cardinality_and_script_receivers
     only_on(*CDP_BROWSERS)
     page.visit("/frame")
