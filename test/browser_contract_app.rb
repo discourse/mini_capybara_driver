@@ -154,6 +154,7 @@ class BrowserContractApp
         "<title>Popup</title><h1>Popup</h1>"
       when "/slow-popup"
         sleep 0.5
+        return [204, {}, []] if request.params.key?("no-content")
         "<title>Popup</title><h1>Popup</h1>"
       when "/reset-page"
         '<!doctype html><meta name="mini-capybara-reset" content="1">'

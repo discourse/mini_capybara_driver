@@ -9,7 +9,7 @@ module MiniCapybaraDriver
                   :pending_requests,
                   :last_network_activity,
                   :input_navigation_pending,
-                  :popup_navigation_pending,
+                  :popup_navigation_frame_id,
                   :main_frame_id,
                   :reuse_origin,
                   :reuses_since_collection,

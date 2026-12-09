@@ -237,7 +237,7 @@ module MiniCapybaraDriver
 
     def switch_to_window(handle)
       page = page_for_handle(handle)
-      wait_for_popup_navigation(page) if page.popup_navigation_pending
+      wait_for_popup_navigation(page) if page.popup_navigation_frame_id
       @page = page
       command("Page.bringToFront")
       nil
@@ -1086,10 +1086,10 @@ module MiniCapybaraDriver
     def wait_for_popup_navigation(page)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
       @navigation_mutex.synchronize do
-        while page.popup_navigation_pending
+        while page.popup_navigation_frame_id
           raise NoSuchWindowError unless @pages_by_session.key?(page.session)
           remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          raise TimeoutError, "Popup navigation did not commit" if remaining <= 0
+          raise TimeoutError, "Popup navigation did not finish" if remaining <= 0
           @navigation_changed.wait(@navigation_mutex, remaining)
         end
       end
@@ -1217,12 +1217,14 @@ module MiniCapybaraDriver
         )
       @pages_by_target[@page.target] = @page
       @pages_by_session[@page.session] = @page
-      @page.popup_navigation_pending = true if info["openerId"]
       command("Driver.enablePage")
       frame = command("Page.getFrameTree").dig("frameTree", "frame")
-      @page.main_frame_id = frame&.dig("id")
-      if @page.popup_navigation_pending && !INITIAL_EMPTY_URLS.include?(frame&.dig("url"))
-        @page.popup_navigation_pending = false
+      @navigation_mutex.synchronize do
+        @page.main_frame_id = frame&.dig("id")
+        unless info["openerId"] && INITIAL_EMPTY_URLS.include?(frame&.dig("url")) &&
+                 @page.popup_navigation_frame_id == @page.main_frame_id
+          @page.popup_navigation_frame_id = nil
+        end
       end
       enable_network_wait if @track_network
       if @override_viewport
@@ -1292,14 +1294,19 @@ module MiniCapybaraDriver
         if params["frameId"] == state.main_frame_id && params["disposition"] == "currentTab"
           @navigation_mutex.synchronize { state.input_navigation_pending = true }
         end
-      when "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStoppedLoading"
-        frame = params["frame"]
-        popup_committed =
-          state.popup_navigation_pending && frame && !frame["parentId"] &&
-            !INITIAL_EMPTY_URLS.include?(frame["url"])
-        if popup_committed || (params["frameId"] || frame&.dig("id")) == state.main_frame_id
+      when "Page.frameStartedNavigating"
+        if state.main_frame_id.nil?
           @navigation_mutex.synchronize do
-            state.popup_navigation_pending = false if popup_committed
+            state.popup_navigation_frame_id = params["frameId"] if state.main_frame_id.nil?
+          end
+        end
+      when "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStoppedLoading"
+        frame_id = params["frameId"] || params.dig("frame", "id")
+        if frame_id == state.main_frame_id || frame_id == state.popup_navigation_frame_id
+          @navigation_mutex.synchronize do
+            if frame_id == state.popup_navigation_frame_id && event["method"] != "Page.navigatedWithinDocument"
+              state.popup_navigation_frame_id = nil
+            end
             state.input_navigation_pending = false
             @navigation_changed.broadcast
           end
