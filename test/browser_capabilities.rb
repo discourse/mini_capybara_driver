@@ -21,6 +21,50 @@ module BrowserCapabilities
     assert_css "h1", exact_text: "Frame host"
   end
 
+  def test_clicks_iframe_content_from_the_parent_at_the_center_and_an_offset
+    only_on(*CDP_BROWSERS)
+    page.visit("/frame")
+    page.execute_script(<<~JS)
+      document.querySelector("#contract-frame").style.cssText =
+        "width: 200px; height: 100px; border: 0";
+    JS
+    page.within_frame("contract-frame") do
+      page.execute_script(<<~JS)
+        window.contractClicks = [];
+        document.addEventListener("click", event => {
+          window.contractClicks.push([event.clientX, event.clientY, event.isTrusted]);
+        });
+      JS
+    end
+
+    with_browser do |browser|
+      frame = browser.locator("#contract-frame")
+      frame.click
+      frame.click(position: { x: 20, y: 30 })
+    end
+
+    page.within_frame("contract-frame") do
+      assert_equal [[100, 50, true], [20, 30, true]], page.evaluate_script("window.contractClicks")
+    end
+  end
+
+  def test_rejects_a_click_on_a_covered_iframe
+    only_on(*CDP_BROWSERS)
+    page.visit("/frame")
+    page.execute_script(<<~JS)
+      const overlay = document.createElement("button");
+      overlay.style.cssText = "position: fixed; inset: 0; z-index: 1";
+      overlay.addEventListener("click", () => { window.contractOverlayClicked = true; });
+      document.body.append(overlay);
+    JS
+
+    error = assert_raises(MiniCapybaraDriver::CDPDriver::InteractionError) do
+      page.find("#contract-frame").click(wait: 0)
+    end
+    assert_match(/NativeElementCovered/, error.message)
+    assert_nil page.evaluate_script("window.contractOverlayClicked ?? null")
+  end
+
   def test_preserves_selector_cardinality_and_script_receivers
     only_on(*CDP_BROWSERS)
     page.visit("/frame")
