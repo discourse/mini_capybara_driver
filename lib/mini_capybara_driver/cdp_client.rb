@@ -504,13 +504,17 @@ module MiniCapybaraDriver
             function() {
               const target = this;
               const host = this.ownerDocument.defaultView;
+              const frameDocument = target.localName === 'iframe' ? target.contentDocument : null;
               const events = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick'];
               let result;
               const listener = event => {
                 if (!event.isTrusted) return;
                 if (result === undefined) {
+                  const hitTarget = event.currentTarget === frameDocument
+                    ? target.contentDocument === frameDocument
+                    : event.composedPath().includes(target);
                   result = !target.isConnected ? 'NativeStaleElement' :
-                      event.composedPath().includes(target) ? 'done' : 'NativeElementCovered';
+                      hitTarget ? 'done' : 'NativeElementCovered';
                 }
                 if (result !== 'done') {
                   event.preventDefault();
@@ -518,9 +522,15 @@ module MiniCapybaraDriver
                   event.stopImmediatePropagation();
                 }
               };
-              for (const type of events) host.addEventListener(type, listener, true);
+              for (const type of events) {
+                host.addEventListener(type, listener, true);
+                frameDocument?.addEventListener(type, listener, true);
+              }
               return { stop() {
-                for (const type of events) host.removeEventListener(type, listener, true);
+                for (const type of events) {
+                  host.removeEventListener(type, listener, true);
+                  frameDocument?.removeEventListener(type, listener, true);
+                }
                 return result || 'NativeElementNoPointerEvent';
               } };
             }
