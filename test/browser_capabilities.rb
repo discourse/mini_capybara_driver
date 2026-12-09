@@ -42,6 +42,9 @@ module BrowserCapabilities
     inner.find("button", text: "Inside").click
     inner.assert_selector("button", text: "Clicked")
 
+    page.execute_script("document.body.insertAdjacentHTML('beforeend', '<form name=host hidden></form>')")
+    inner.assert_selector("button", text: "Clicked", wait: 0)
+
     page.execute_script("document.querySelector('#host').hidden = true")
     inner.assert_no_selector("button", wait: 0)
   end

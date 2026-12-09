@@ -52,7 +52,8 @@ module MiniCapybaraDriver
                 parseFloat(style.opacity) === 0) {
               return false;
             }
-            const parent = current.parentElement || current.getRootNode().host;
+            const parent = current.parentElement ||
+              (current.parentNode instanceof ShadowRoot ? current.parentNode.host : null);
             if (parent && parent.tagName === 'DETAILS' && !parent.open && current.tagName !== 'SUMMARY') {
               return false;
             }
