@@ -42,6 +42,7 @@ module MiniCapybaraDriver
     REUSABLE_PAGE_HEAP_BYTES = 128 * 1024 * 1024
     PAGE_REUSES_BETWEEN_COLLECTIONS = 3
     PAGE_REUSE_TARGET_TYPES = %w[page worker shared_worker service_worker].freeze
+    INITIAL_EMPTY_URLS = ["", ":"].freeze
     REUSE_SAFE_COMMANDS = Set.new(%w[
       Browser.resetPermissions
       DOM.describeNode
@@ -83,6 +84,7 @@ module MiniCapybaraDriver
                      :REUSABLE_PAGE_HEAP_BYTES,
                      :PAGE_REUSES_BETWEEN_COLLECTIONS,
                      :PAGE_REUSE_TARGET_TYPES,
+                     :INITIAL_EMPTY_URLS,
                      :REUSE_SAFE_COMMANDS
 
     attr_reader :app
@@ -234,7 +236,9 @@ module MiniCapybaraDriver
     end
 
     def switch_to_window(handle)
-      @page = page_for_handle(handle)
+      page = page_for_handle(handle)
+      wait_for_popup_navigation(page) if page.popup_navigation_pending
+      @page = page
       command("Page.bringToFront")
       nil
     end
@@ -1079,6 +1083,18 @@ module MiniCapybaraDriver
       @page = previous if defined?(previous)
     end
 
+    def wait_for_popup_navigation(page)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
+      @navigation_mutex.synchronize do
+        while page.popup_navigation_pending
+          raise NoSuchWindowError unless @pages_by_session.key?(page.session)
+          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          raise TimeoutError, "Popup navigation did not commit" if remaining <= 0
+          @navigation_changed.wait(@navigation_mutex, remaining)
+        end
+      end
+    end
+
     def unwrap_script_result(result, depth: 0)
       case result["unserializableValue"]
       when "-0"
@@ -1201,8 +1217,13 @@ module MiniCapybaraDriver
         )
       @pages_by_target[@page.target] = @page
       @pages_by_session[@page.session] = @page
+      @page.popup_navigation_pending = true if info["openerId"]
       command("Driver.enablePage")
-      @page.main_frame_id = command("Page.getFrameTree").dig("frameTree", "frame", "id")
+      frame = command("Page.getFrameTree").dig("frameTree", "frame")
+      @page.main_frame_id = frame&.dig("id")
+      if @page.popup_navigation_pending && !INITIAL_EMPTY_URLS.include?(frame&.dig("url"))
+        @page.popup_navigation_pending = false
+      end
       enable_network_wait if @track_network
       if @override_viewport
         command("Emulation.setDeviceMetricsOverride", @page.viewport)
@@ -1272,9 +1293,13 @@ module MiniCapybaraDriver
           @navigation_mutex.synchronize { state.input_navigation_pending = true }
         end
       when "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStoppedLoading"
-        frame_id = params["frameId"] || params.dig("frame", "id")
-        if frame_id == state.main_frame_id
+        frame = params["frame"]
+        popup_committed =
+          state.popup_navigation_pending && frame && !frame["parentId"] &&
+            !INITIAL_EMPTY_URLS.include?(frame["url"])
+        if popup_committed || (params["frameId"] || frame&.dig("id")) == state.main_frame_id
           @navigation_mutex.synchronize do
+            state.popup_navigation_pending = false if popup_committed
             state.input_navigation_pending = false
             @navigation_changed.broadcast
           end
@@ -1848,8 +1873,15 @@ module MiniCapybaraDriver
     end
 
     def click_button(button, keys:, **options)
-      raise "Native click options not implemented" unless (options.keys - %i[x y offset]).empty?
+      raise "Native click options not implemented" unless (options.keys - %i[x y offset delay]).empty?
       params = { objectId: native, button:, modifiers: click_modifiers(keys) }
+      if options.key?(:delay)
+        delay_seconds = Float(options.fetch(:delay))
+        unless delay_seconds.finite? && !delay_seconds.negative?
+          raise ArgumentError, "Click delay must be finite and nonnegative"
+        end
+        params[:delaySeconds] = delay_seconds if delay_seconds.positive?
+      end
       if options.key?(:x) || options.key?(:y)
         params[:position] = {
           x: options.fetch(:x),

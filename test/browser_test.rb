@@ -208,6 +208,25 @@ class BrowserTest < Minitest::Test
     assert tab.closed?
   end
 
+  def test_switches_to_a_popup_after_its_first_navigation_commits
+    skip "Requires CDP navigation" unless CDP_BROWSERS.include?(BROWSER)
+
+    destination = URI.join(page.current_url, "/slow-popup?report=42").to_s
+    popup = page.window_opened_by do
+      page.execute_script("window.open('/slow-popup?report=42', '_blank', 'noopener')")
+    end
+
+    page.within_window(popup) { assert_equal destination, page.current_url }
+  end
+
+  def test_switches_to_an_intentionally_blank_popup
+    skip "Requires CDP navigation" unless CDP_BROWSERS.include?(BROWSER)
+
+    popup = page.window_opened_by { page.execute_script("window.open('about:blank')") }
+
+    page.within_window(popup) { assert_equal "about:blank", page.current_url }
+  end
+
   def test_reset_clears_cookies_storage_and_extra_windows
     write_state = <<~JS
       localStorage.setItem("contract", "present");

@@ -104,6 +104,26 @@ module BrowserCapabilities
     assert_nil page.evaluate_script("window.contractOverlayClicked ?? null")
   end
 
+  def test_holds_the_mouse_button_for_the_requested_click_delay
+    only_on(*CDP_BROWSERS)
+    page.execute_script(<<~JS)
+      document.body.innerHTML = '<button>Delayed click</button>';
+      window.contractClickEvents = [];
+      const button = document.querySelector("button");
+      for (const type of ["mousedown", "mouseup", "click"]) {
+        button.addEventListener(type, event => {
+          window.contractClickEvents.push([event.type, event.isTrusted, event.timeStamp]);
+        });
+      }
+    JS
+
+    page.find_button("Delayed click").click(delay: 0.15)
+
+    events = page.evaluate_script("window.contractClickEvents")
+    assert_equal [["mousedown", true], ["mouseup", true], ["click", true]], events.map { |event| event.first(2) }
+    assert_operator events[1].last - events[0].last, :>=, 140
+  end
+
   def test_preserves_selector_cardinality_and_script_receivers
     only_on(*CDP_BROWSERS)
     page.visit("/frame")

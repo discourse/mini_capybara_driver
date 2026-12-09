@@ -344,13 +344,14 @@ module MiniCapybaraDriver
     end
 
     def attach_page(params)
-      info = call("Target.getTargetInfo", { "targetId" => params.fetch("targetId") })
+      info = call("Target.getTargetInfo", { "targetId" => params.fetch("targetId") }).fetch("targetInfo")
       attached =
         call("Target.attachToTarget", { "targetId" => params.fetch("targetId"), "flatten" => true })
       {
         "sessionId" => attached.fetch("sessionId"),
         "targetId" => params.fetch("targetId"),
-        "browserContextId" => info.dig("targetInfo", "browserContextId"),
+        "browserContextId" => info["browserContextId"],
+        "openerId" => info["openerId"],
       }
     end
 
@@ -543,6 +544,7 @@ module MiniCapybaraDriver
           mouse_click(
             session,
             point.merge("modifiers" => modifiers, "button" => params.fetch("button", "left"), "clickCount" => clicks),
+            delay_seconds: params.fetch("delaySeconds", 0),
           )
           sent = true
         end
@@ -825,13 +827,13 @@ module MiniCapybaraDriver
       {}
     end
 
-    def mouse_click(session, params)
+    def mouse_click(session, params, delay_seconds: 0)
       count = params.fetch("clickCount", 1)
       raise "Unsupported click count" unless (1..3).cover?(count)
       button = params.fetch("button", "left")
       modifiers = params.fetch("modifiers", 0)
 
-      if @mouse[:buttons].zero? && !@mouse[:drag]
+      if delay_seconds.zero? && @mouse[:buttons].zero? && !@mouse[:drag]
         click_events(session, params, count: count, button: button, modifiers: modifiers)
         return {}
       end
@@ -840,7 +842,11 @@ module MiniCapybaraDriver
       1.upto(count) do |index|
         options = { "button" => button, "clickCount" => index, "modifiers" => modifiers }
         mouse_button(session, options, true)
-        mouse_button(session, options, false)
+        begin
+          sleep(delay_seconds) if delay_seconds.positive?
+        ensure
+          mouse_button(session, options, false)
+        end
       end
       {}
     end
