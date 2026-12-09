@@ -1061,7 +1061,6 @@ module MiniCapybaraDriver
     end
 
     def capture_screenshot(path)
-      command("Page.bringToFront") unless @headless
       File.binwrite(
         path,
         Base64.decode64(command("Page.captureScreenshot", { format: "png" }).fetch("data")),
@@ -1163,7 +1162,7 @@ module MiniCapybaraDriver
 
     def chromium_arguments
       flags = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
-      flags -= %w[--headless --hide-scrollbars] unless @headless
+      flags -= %w[--headless --hide-scrollbars --enable-features=CDPScreenshotNewSurface] unless @headless
       flags.push(*@args)
       return flags unless @headless
 
