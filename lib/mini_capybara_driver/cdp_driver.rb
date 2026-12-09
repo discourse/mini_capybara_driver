@@ -1162,7 +1162,7 @@ module MiniCapybaraDriver
 
     def chromium_arguments
       flags = JSON.parse(File.read(File.join(__dir__, "chromium-arguments.json")))
-      flags -= %w[--headless --hide-scrollbars] unless @headless
+      flags -= %w[--headless --hide-scrollbars --enable-features=CDPScreenshotNewSurface] unless @headless
       flags.push(*@args)
       return flags unless @headless
 
@@ -1628,7 +1628,16 @@ module MiniCapybaraDriver
         .map { |handle| self.class.new(driver, handle) }
     end
 
-    def tag_name = read("this.tagName.toLowerCase()")
+    def shadow_root
+      root = driver.evaluate_function(
+        "function() { if (!this.isConnected) throw new Error('NativeStaleElement'); return this.shadowRoot; }",
+        object: native,
+        return_nodes: true,
+      )
+      root || raise(Capybara::ElementNotFound, "Element has no open shadow root")
+    end
+
+    def tag_name = read("this instanceof ShadowRoot ? 'ShadowRoot' : this.tagName.toLowerCase()")
 
     def all_text
       normalize_all_text(read("this.textContent"))
