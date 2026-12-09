@@ -28,7 +28,7 @@ module BrowserCapabilities
       const outer = document.querySelector('#host').attachShadow({ mode: 'open' });
       outer.innerHTML = '<div id="nested"></div>';
       const inner = outer.querySelector('#nested').attachShadow({ mode: 'open' });
-      inner.innerHTML = '<button>Inside</button>';
+      inner.innerHTML = '<form><input name="parentNode"><button type="button">Inside</button></form>';
       inner.querySelector('button').onclick = (event) => event.target.textContent = 'Clicked';
     JS
 
