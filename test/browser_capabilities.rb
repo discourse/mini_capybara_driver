@@ -41,6 +41,9 @@ module BrowserCapabilities
     inner = outer.find("#nested").shadow_root
     inner.find("button", text: "Inside").click
     inner.assert_selector("button", text: "Clicked")
+
+    page.execute_script("document.querySelector('#host').hidden = true")
+    inner.assert_no_selector("button", wait: 0)
   end
 
   def test_waits_for_a_shadow_root_to_attach

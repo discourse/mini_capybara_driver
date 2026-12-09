@@ -1061,6 +1061,7 @@ module MiniCapybaraDriver
     end
 
     def capture_screenshot(path)
+      command("Page.bringToFront") unless @headless
       File.binwrite(
         path,
         Base64.decode64(command("Page.captureScreenshot", { format: "png" }).fetch("data")),
