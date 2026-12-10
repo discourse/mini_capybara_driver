@@ -355,6 +355,9 @@ module MiniCapybaraDriver
       @handled = true
       @driver.routing_command(method, params.merge(requestId: @id), session: @session)
       nil
+    rescue RuntimeError => error
+      raise unless error.message.start_with?("#{method}: ") &&
+        error.message.include?('"message":"Invalid InterceptionId."')
     end
   end
 end

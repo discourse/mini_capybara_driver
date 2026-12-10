@@ -442,6 +442,41 @@ class BrowserTest < Minitest::Test
     assert_equal payload, response
   end
 
+  def test_continues_a_cancelled_request_without_reporting_a_routing_error
+    only_on(*CDP_BROWSERS)
+
+    paused = Queue.new
+    resume = Queue.new
+    handler = ->(route, _request) do
+      paused << true
+      resume.pop
+      route.continue
+    end
+
+    with_browser do |browser|
+      browser.wait_for_load_state(state: "networkidle", timeout: 5000)
+      browser.route(%r{/route-probe\z}, handler, times: 1)
+    end
+    page.execute_script(<<~JS)
+      window.routeController = new AbortController();
+      window.routeResult = fetch("/route-probe", { signal: routeController.signal })
+        .then(() => "completed", error => error.name);
+    JS
+    assert paused.pop(timeout: 5), "Expected the request to pause"
+    assert_equal "AbortError", page.evaluate_async_script(<<~JS)
+      routeController.abort();
+      routeResult.then(arguments[0]);
+    JS
+    with_browser { |browser| browser.wait_for_load_state(state: "networkidle", timeout: 5000) }
+
+    resume << true
+    page.reset!
+    page.visit("/route-probe")
+    assert_text "Response from the Rack app"
+  ensure
+    resume&.close
+  end
+
   private
 
   attr_reader :page
